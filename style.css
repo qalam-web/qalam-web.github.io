@@ -1668,3 +1668,133 @@ body.not-super .only-super { display: none !important; }
   .q-list { padding: 22px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .modal-card:not(.pv-card) { max-width: 620px; }
 }
+
+/* ============================================================
+   أنواع الأسئلة الموسّعة (qtypes.js)
+   ============================================================ */
+.qt-ctl { border: 0 !important; padding: 0 !important; box-shadow: none !important; background: transparent; outline: none; }
+.field.has-error .qt-ctl { animation: nudge .4s ease; }
+.field.has-error .qt-card, .field.has-error .qt-combo-btn, .field.has-error .qt-num { border-color: var(--danger); }
+.qt-native { min-height: 52px; }
+.qt-ta { position: relative; }
+.qt-counter { margin-top: 6px; font-size: 12px; color: var(--ink-muted); text-align: left; direction: rtl; font-variant-numeric: tabular-nums; }
+.qt-counter.is-near { color: #8A6C10; }
+.qt-counter.is-full { color: var(--danger); font-weight: 600; }
+
+/* بطاقات الاختيار */
+.qt-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.qt-cards .qt-card:only-child { grid-column: 1 / -1; }
+.qt-card {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: start;
+  min-height: 58px; padding: 12px 16px; font: inherit; font-size: 16px; color: var(--ink);
+  background: #fff; border: 1.4px solid rgba(24, 24, 27, .14); border-radius: var(--r-md);
+  cursor: pointer; transition: border-color .2s, background .2s, box-shadow .2s, transform .15s;
+  -webkit-tap-highlight-color: transparent;
+}
+.qt-card:hover { border-color: var(--gold-deep); transform: translateY(-1px); box-shadow: var(--shadow-soft); }
+.qt-card:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.qt-card.is-on { border-color: var(--emerald); background: var(--emerald-soft); box-shadow: 0 0 0 1px var(--emerald) inset; }
+.qt-card-mark {
+  flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%; border: 1.6px solid rgba(24, 24, 27, .3);
+  background: #fff; position: relative; transition: all .2s;
+}
+.qt-cards.is-multi .qt-card-mark { border-radius: 6px; }
+.qt-card.is-on .qt-card-mark { border-color: var(--emerald); background: var(--emerald); }
+.qt-card.is-on .qt-card-mark::after {
+  content: ""; position: absolute; left: 50%; top: 46%; width: 6px; height: 11px;
+  border: solid #FAF7F2; border-width: 0 2.2px 2.2px 0; transform: translate(-50%, -50%) rotate(45deg);
+}
+.qt-card-text { line-height: 1.6; font-weight: 500; word-break: break-word; }
+
+/* النجوم */
+.qt-rating { display: block; }
+.qt-rating-row { display: inline-flex; gap: 6px; direction: ltr; }
+.qt-star {
+  border: 0; background: transparent; padding: 2px 3px; font-size: 44px; line-height: 1; cursor: pointer;
+  color: rgba(24, 24, 27, .16); transition: color .15s, transform .15s; -webkit-tap-highlight-color: transparent;
+}
+.qt-star.is-on { color: var(--gold); text-shadow: 0 6px 16px rgba(212, 175, 55, .45); }
+.qt-star:hover { transform: scale(1.12); }
+.qt-star:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 8px; }
+.qt-rating-hint { margin-top: 6px; font-size: 13px; color: var(--ink-muted); direction: rtl; text-align: start; }
+
+/* المقياس */
+.qt-scale-grid { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 8px; }
+.qt-num {
+  min-height: 52px; font: inherit; font-size: 18px; font-weight: 600; color: var(--ink);
+  background: #fff; border: 1.4px solid rgba(24, 24, 27, .14); border-radius: var(--r-md); cursor: pointer;
+  transition: all .18s; -webkit-tap-highlight-color: transparent;
+}
+.qt-num:hover { border-color: var(--gold-deep); background: var(--gold-soft); }
+.qt-num.is-on { background: var(--emerald); border-color: var(--emerald); color: #FAF7F2; box-shadow: 0 10px 18px -12px rgba(6, 95, 70, .8); }
+.qt-num:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.qt-scale-ends { display: flex; justify-content: space-between; margin-top: 8px; font-size: 12px; color: var(--ink-muted); }
+
+/* قائمة منسدلة مع بحث */
+.qt-combo { position: relative; }
+.qt-combo-btn {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 54px;
+  padding: 10px 14px; font: inherit; font-size: 17px; color: var(--ink-muted); text-align: start;
+  background: #fff; border: 1.4px solid rgba(24, 24, 27, .14); border-radius: var(--r-md); cursor: pointer;
+}
+.qt-combo-btn.has-val { color: var(--ink); font-weight: 500; }
+.qt-combo.is-open .qt-combo-btn, .qt-combo-btn:focus-visible { border-color: var(--gold-deep); outline: none; box-shadow: 0 0 0 3px var(--gold-soft); }
+.qt-combo-chev { width: 10px; height: 10px; border: solid var(--gold-deep); border-width: 0 2px 2px 0; transform: rotate(45deg); margin-top: -4px; transition: transform .2s; flex: 0 0 auto; }
+.qt-combo.is-open .qt-combo-chev { transform: rotate(-135deg); margin-top: 4px; }
+.qt-combo-panel { margin-top: 8px; background: #fff; border: 1.4px solid var(--gold-line); border-radius: var(--r-md); box-shadow: var(--shadow-soft); overflow: hidden; }
+.qt-combo-panel[hidden] { display: none; }
+.qt-combo-search {
+  width: 100%; border: 0; border-bottom: 1px solid var(--line); background: var(--paper); padding: 13px 14px;
+  font: inherit; font-size: 16px; color: var(--ink); outline: none;
+}
+.qt-combo-list { list-style: none; margin: 0; padding: 4px; max-height: 240px; overflow-y: auto; overscroll-behavior: contain; }
+.qt-combo-opt { padding: 11px 12px; border-radius: 9px; cursor: pointer; font-size: 15.5px; line-height: 1.5; }
+.qt-combo-opt:hover, .qt-combo-opt.is-hi { background: var(--gold-soft); }
+.qt-combo-opt.is-on { background: var(--emerald-soft); color: var(--emerald); font-weight: 600; }
+.qt-combo-empty { padding: 16px; text-align: center; font-size: 13.5px; color: var(--ink-muted); }
+
+/* عرض الإجابات في الجدول والمعاينة */
+.qt-show-rating { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.qt-show-stars { display: inline-flex; letter-spacing: 1px; font-size: 17px; color: var(--gold); line-height: 1; }
+.qt-show-stars i { font-style: normal; }
+.qt-show-stars i.off { color: rgba(24, 24, 27, .16); }
+.qt-show-rating b, .qt-show-scale b { font-size: 12px; font-weight: 600; color: var(--ink-muted); }
+.qt-show-scale { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.qt-show-bar { display: inline-block; width: 64px; height: 7px; border-radius: 99px; background: rgba(24, 24, 27, .1); overflow: hidden; direction: rtl; }
+.qt-show-bar > span { display: block; height: 100%; background: var(--emerald); border-radius: 99px; }
+.qt-show-chips { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+.qt-show-chips > span { padding: 2px 10px; border-radius: 99px; background: var(--emerald-soft); color: var(--emerald); font-size: 12.5px; font-weight: 500; line-height: 1.8; }
+.qt-show-link { color: var(--emerald); text-decoration: underline; text-underline-offset: 3px; word-break: break-all; }
+
+/* لوحة التحكم: محرر الخيارات والمعاينة الحية */
+.qt-opts { display: flex; flex-direction: column; gap: 8px; }
+.qt-opt-list { display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto; padding: 2px; }
+.qt-opt {
+  display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 4px; background: #fff;
+  border: 1px solid var(--line); border-radius: 12px;
+}
+.qt-opt-n { flex: 0 0 26px; text-align: center; font-size: 12px; font-weight: 600; color: var(--gold-deep); }
+.qt-opt input { flex: 1 1 auto; min-width: 0; border: 0; background: transparent; font: inherit; font-size: 15px; padding: 9px 4px; outline: none; color: var(--ink); }
+.qt-opt button { flex: 0 0 auto; width: 34px; height: 34px; border: 0; border-radius: 9px; background: transparent; color: var(--danger); font-size: 20px; line-height: 1; cursor: pointer; }
+.qt-opt button:hover { background: var(--danger-soft); }
+.qt-opt-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.qt-opt-tools button, .qt-btn-mini {
+  border: 1px dashed var(--gold-line); background: var(--gold-soft); color: #7A5F0C; font: inherit; font-size: 13px;
+  padding: 8px 14px; border-radius: 99px; cursor: pointer; min-height: 38px;
+}
+.qt-opt-tools button:hover { background: rgba(212, 175, 55, .28); }
+.qt-bulk { width: 100%; min-height: 110px; }
+.qt-preview-box { border: 1.4px dashed var(--gold-line); border-radius: var(--r-md); background: var(--paper); padding: 14px 14px 16px; }
+.qt-preview-tag { font-size: 11.5px; font-weight: 600; color: #8A6C10; margin-bottom: 8px; letter-spacing: .02em; }
+.qt-preview-q { font-family: var(--f-display); font-size: 19px; font-weight: 700; line-height: 1.6; color: var(--ink); }
+.qt-preview-q .req { color: var(--gold-deep); }
+.qt-preview-h { font-size: 12px; color: var(--ink-muted); margin: 0 0 8px; }
+.qt-preview-box .qt-ctl, .qt-preview-box .field-input { pointer-events: auto; }
+.qt-preview-box .field-input:not(.qt-ctl) { background: #fff; }
+
+@media (max-width: 640px) {
+  .qt-cards { grid-template-columns: 1fr; }
+  .qt-scale-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .qt-star { font-size: 40px; }
+  .qt-show-bar { width: 48px; }
+}
