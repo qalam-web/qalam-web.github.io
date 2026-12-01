@@ -340,6 +340,20 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
     try { document.cookie = k + '=true; max-age=31536000; path=/; SameSite=Lax'; } catch (_) { /* ignore */ }
   }
 
+  function clearSubmittedMark(id) {
+    const k = submittedKey(id);
+    try { localStorage.removeItem(k); } catch (_) { /* ignore */ }
+    try { document.cookie = k + '=; max-age=0; path=/; SameSite=Lax'; } catch (_) { /* ignore */ }
+  }
+
+  /** هل سمح المدير لهذا الجهاز بالتسجيل مجددًا؟ (يُستهلك السماح عند أول فحص) */
+  async function deviceReallowed(formId) {
+    try {
+      const r = await client().rpc('consume_device_allowance', { p_form: formId, p_device: deviceId() });
+      return !r.error && r.data === true;
+    } catch (_) { return false; }
+  }
+
   function showBlocked() {
     const linkUrl = (state.settings.link_url || '').trim();
     const linkText = (state.settings.link_text || '').trim();
@@ -978,8 +992,12 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
       applyBranding();
 
       if (!DEMO && state.settings.block_dup_device !== false && hasSubmittedMark(state.settings.id)) {
-        showBlocked();
-        return;
+        if (await deviceReallowed(state.settings.id)) {
+          clearSubmittedMark(state.settings.id);
+        } else {
+          showBlocked();
+          return;
+        }
       }
 
       const status = await api.status();
