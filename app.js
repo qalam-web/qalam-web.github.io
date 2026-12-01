@@ -3,6 +3,13 @@
    يعمل مع Supabase، وله وضع معاينة (?demo=1) بدون قاعدة بيانات.
    ============================================================ */
 
+/* رابط تطبيق الويب (Google Apps Script) لرفع الملفات إلى Google Drive.
+   ضع هنا الرابط الذي ينتهي بـ /exec بعد نشر السكربت. */
+const APPS_SCRIPT_URL = '';
+
+/* الحد الأقصى الافتراضي لحجم الملف بالميجابايت */
+const DEFAULT_MAX_FILE_MB = 15;
+
 (() => {
   'use strict';
 
@@ -102,6 +109,53 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const el = (id) => document.getElementById(id);
 
+  /** سؤال من نوع «ملف»: يُحفظ كنص مع علامة __file__ في الخيارات */
+  function isFileQ(q) {
+    return Boolean(q && Array.isArray(q.options) && q.options.length && /^__file__(:\d+)?$/.test(String(q.options[0])));
+  }
+
+  function fileMaxMB(q) {
+    const m = String((q.options || [])[0] || '').match(/^__file__:(\d+)$/);
+    return m ? Number(m[1]) : DEFAULT_MAX_FILE_MB;
+  }
+
+  function fmtSize(bytes) {
+    if (bytes >= 1048576) return toArabicDigits((bytes / 1048576).toFixed(1)) + ' م.ب';
+    return toArabicDigits(Math.max(1, Math.round(bytes / 1024))) + ' ك.ب';
+  }
+
+  function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result).split(',')[1] || '');
+      r.onerror = () => reject(r.error || new Error('read failed'));
+      r.readAsDataURL(file);
+    });
+  }
+
+  /** رفع ملف إلى Google Drive عبر Apps Script */
+  async function uploadToDrive(file, formName) {
+    if (DEMO) {
+      await sleep(600);
+      return { fileId: 'DEMO_FILE_ID', url: 'https://drive.google.com/file/d/DEMO_FILE_ID/view', name: file.name };
+    }
+    if (!APPS_SCRIPT_URL) throw new Error('رفع الملفات غير مفعّل بعد.');
+    const base64 = await fileToBase64(file);
+    const res = await fetch(APPS_SCRIPT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        fileName: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        formName: formName || 'عام',
+        base64
+      })
+    });
+    const data = await res.json();
+    if (!data || !data.ok) throw new Error((data && data.error) || 'فشل رفع الملف.');
+    return { fileId: data.fileId, url: data.url, name: data.name || file.name };
+  }
+
   /* ------------------------------------------------------------
      الحالة
      ------------------------------------------------------------ */
@@ -111,6 +165,7 @@
     questions: [],
     index: 0,
     answers: new Map(),
+    files: new Map(),
     submitting: false
   };
 
@@ -137,7 +192,8 @@
     { id: 'q-year', field_key: null, label: 'الفرقة الدراسية', field_type: 'select', is_required: true, position: 2, options: ['الفرقة الأولى', 'الفرقة الثانية', 'الفرقة الثالثة', 'الفرقة الرابعة'] },
     { id: 'q-dept', field_key: null, label: 'التخصص أو القسم', field_type: 'text', is_required: false, position: 3, options: [] },
     { id: 'q-teams', field_key: null, label: 'هل لديك حساب على Teams؟', field_type: 'select', is_required: false, position: 4, options: ['نعم', 'لا'] },
-    { id: 'q-notes', field_key: null, label: 'ملاحظات إضافية', field_type: 'textarea', is_required: false, position: 5, options: [] }
+    { id: 'q-notes', field_key: null, label: 'ملاحظات إضافية', field_type: 'textarea', is_required: false, position: 5, options: [] },
+    { id: 'q-file', field_key: null, label: 'صورة أو ملف يخصك', field_type: 'text', is_required: false, position: 6, options: ['__file__'], hint: 'صورة أو PDF حتى ١٥ ميجابايت' }
   ];
 
   const demoRows = [];
@@ -328,6 +384,8 @@
     const type = question.field_type || 'text';
     let input;
 
+    if (isFileQ(question)) return buildFileInput(question);
+
     if (type === 'textarea') {
       input = document.createElement('textarea');
       input.rows = 3;
@@ -380,11 +438,79 @@
     return input;
   }
 
+  function buildFileInput(question) {
+    const maxMB = fileMaxMB(question);
+    const wrap = document.createElement('div');
+    wrap.className = 'dropzone field-input';
+    wrap.id = 'f_' + question.id;
+    wrap.tabIndex = 0;
+    wrap.setAttribute('role', 'button');
+    wrap.setAttribute('aria-describedby', 'err_' + question.id);
+
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.className = 'dropzone-native';
+    input.tabIndex = -1;
+
+    const icon = document.createElement('div');
+    icon.className = 'dropzone-ico';
+    icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 16V5m0 0L8 9m4-4l4 4M4.5 15v3a1.5 1.5 0 001.5 1.5h12a1.5 1.5 0 001.5-1.5v-3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const title = document.createElement('div');
+    title.className = 'dropzone-title';
+    title.textContent = 'اسحب الملف وأفلته هنا، أو اضغط للاختيار';
+    const sub = document.createElement('div');
+    sub.className = 'dropzone-sub';
+    sub.textContent = 'الحد الأقصى ' + toArabicDigits(maxMB) + ' ميجابايت';
+    const chosen = document.createElement('div');
+    chosen.className = 'dropzone-file hidden';
+
+    wrap.appendChild(input);
+    wrap.appendChild(icon);
+    wrap.appendChild(title);
+    wrap.appendChild(sub);
+    wrap.appendChild(chosen);
+
+    const show = () => {
+      const f = state.files.get(question.id);
+      chosen.classList.toggle('hidden', !f);
+      wrap.classList.toggle('has-file', Boolean(f));
+      if (f) chosen.textContent = '✓ ' + f.name + ' · ' + fmtSize(f.size);
+    };
+
+    const setFile = (f) => {
+      if (!f) return;
+      if (f.size > maxMB * 1048576) {
+        state.files.delete(question.id);
+        show();
+        showFieldError(question, 'حجم الملف أكبر من ' + toArabicDigits(maxMB) + ' ميجابايت. اختر ملفًا أصغر.');
+        return;
+      }
+      state.files.set(question.id, f);
+      clearError();
+      show();
+    };
+
+    input.addEventListener('change', () => setFile(input.files && input.files[0]));
+    wrap.addEventListener('click', (e) => { if (e.target !== input) input.click(); });
+    wrap.addEventListener('keydown', (e) => {
+      if (e.key === ' ') { e.preventDefault(); input.click(); }
+    });
+    ['dragenter', 'dragover'].forEach((ev) => wrap.addEventListener(ev, (e) => { e.preventDefault(); wrap.classList.add('is-drag'); }));
+    ['dragleave', 'drop'].forEach((ev) => wrap.addEventListener(ev, (e) => { e.preventDefault(); wrap.classList.remove('is-drag'); }));
+    wrap.addEventListener('drop', (e) => setFile(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]));
+    show();
+    return wrap;
+  }
+
   function currentInput() {
     return el('stepsHost').querySelector('.field-input');
   }
 
   function readCurrent(question) {
+    if (isFileQ(question)) {
+      const f = state.files.get(question.id);
+      return f ? f.name : '';
+    }
     const input = currentInput();
     if (!input) return '';
     return String(input.value || '').trim();
@@ -528,7 +654,7 @@
     step.appendChild(field);
 
     const type = question.field_type || 'text';
-    if (type !== 'textarea' && type !== 'select') {
+    if (type !== 'textarea' && type !== 'select' && !isFileQ(question)) {
       const hint = document.createElement('div');
       hint.className = 'enter-hint';
       const kbd = document.createElement('kbd');
@@ -621,6 +747,25 @@
     setBusy(true);
 
     try {
+      // رفع الملفات إلى Google Drive قبل حفظ الإجابات
+      for (const a of answers) {
+        const q = state.questions.find((x) => x.id === a.id);
+        const f = isFileQ(q) ? state.files.get(q.id) : null;
+        if (!f) { if (isFileQ(q)) a.value = ''; continue; }
+        el('btnNext').querySelector('span:last-child').textContent = 'جارٍ رفع الملف…';
+        try {
+          const up = await uploadToDrive(f, state.settings.form_title || state.settings.slug);
+          a.value = up.url;
+          a.file = { id: up.fileId, url: up.url, name: up.name, type: f.type || '' };
+        } catch (upErr) {
+          console.error(upErr);
+          setBusy(false);
+          toast('تعذّر رفع الملف: ' + (upErr.message || 'خطأ غير معروف') + '. حاول مرة أخرى.', true);
+          return;
+        }
+      }
+      for (let i = answers.length - 1; i >= 0; i--) if (answers[i].value === '') answers.splice(i, 1);
+
       const res = await api.submit({ full_name: fullName, phone, answers, device_id: DEMO ? null : deviceId() });
 
       if (res.duplicate) {
@@ -788,6 +933,10 @@
   el('btnStart').addEventListener('click', startForm);
 
   document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      if (!el('viewForm').classList.contains('hidden')) { event.preventDefault(); goPrev(); }
+      return;
+    }
     if (event.key !== 'Enter') return;
     if (el('viewForm').classList.contains('hidden')) return;
     const target = event.target;
