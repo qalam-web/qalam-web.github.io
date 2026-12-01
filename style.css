@@ -1845,3 +1845,46 @@ body.not-super .only-super { display: none !important; }
 
 /* sticky save bar: card must not clip sticky children */
 #tabSettings .panel-card{overflow:visible}
+
+
+/* ===== الإحصائيات ===== */
+.charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.chart-card { position: relative; background: var(--white); border: 1px solid var(--gold-line); border-radius: var(--r-lg); padding: 16px; box-shadow: var(--shadow-soft); min-width: 0; }
+.chart-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+.chart-head h4 { margin: 0 0 2px; font-size: 1rem; color: var(--ink); }
+.chart-meta { font-size: .78rem; color: var(--ink-muted); }
+.chart-toggle { display: inline-flex; border: 1px solid var(--gold-line); border-radius: 999px; overflow: hidden; }
+.chart-toggle button { border: 0; background: transparent; padding: 4px 12px; font: inherit; font-size: .78rem; cursor: pointer; color: var(--ink-soft); }
+.chart-toggle button.is-on { background: var(--emerald); color: #fff; }
+.chart-rows { display: flex; flex-direction: column; gap: 8px; }
+.chart-row { display: grid; grid-template-columns: minmax(80px, 34%) 1fr auto; gap: 8px; align-items: center; cursor: pointer; border-radius: 8px; padding: 2px 4px; transition: background .15s; }
+.chart-row.is-hover { background: var(--gold-soft); }
+.chart-label { display: flex; align-items: center; gap: 6px; font-size: .86rem; min-width: 0; }
+.chart-label span { overflow: hidden; text-overflow: ellipsis; }
+.chart-label i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.chart-track { height: 12px; background: rgba(24,24,27,.07); border-radius: 999px; overflow: hidden; }
+.chart-fill { height: 100%; border-radius: 999px; transition: width .4s ease; }
+.chart-val { font-size: .8rem; color: var(--ink-soft); white-space: nowrap; }
+.chart-tip { min-height: 1.2em; margin-top: 8px; font-size: .82rem; color: var(--emerald); font-weight: 600; }
+.donut-wrap { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.donut-wrap .chart-rows { flex: 1; min-width: 180px; }
+.donut-wrap .chart-row { grid-template-columns: 1fr auto; }
+.donut-box { position: relative; width: 150px; height: 150px; flex: none; }
+.donut { width: 100%; height: 100%; }
+.donut-seg { cursor: pointer; transition: opacity .15s, stroke-width .15s; }
+.donut-seg.is-hover { stroke-width: 22; }
+.donut-center { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1.15rem; color: var(--emerald); pointer-events: none; }
+@media (max-width: 560px) { .charts-grid { grid-template-columns: 1fr; } .donut-box { margin: 0 auto; } }
+.backup-card { margin-bottom: 16px; }
+
+/* ===== بطاقة الإيصال ===== */
+.receipt-wrap { margin-top: 16px; display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; }
+.receipt { width: 100%; max-width: 340px; background: #FAF7F2; border: 2px solid #D4AF37; border-radius: 18px; padding: 18px 18px 14px; text-align: center; color: #18181B; letter-spacing: 0; }
+.receipt-brand { font-family: var(--f-script); color: #065F46; font-size: 1.15rem; }
+.receipt-rule { height: 1px; background: rgba(212,175,55,.5); margin: 10px 0; }
+.receipt-title { font-size: .8rem; color: #71717A; margin: 0; }
+.receipt-form { font-weight: 700; font-size: 1.05rem; margin: 4px 0 8px; }
+.receipt-name { font-size: 1.1rem; font-weight: 600; color: #065F46; margin: 2px 0; }
+.receipt-serial { font-size: 1.9rem; font-weight: 700; color: #B8891A; margin: 6px 0; direction: ltr; }
+.receipt-date { font-size: .8rem; color: #3F3F46; }
+.receipt-foot { font-size: .7rem; color: #71717A; margin-top: 8px; }

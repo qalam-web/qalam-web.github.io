@@ -204,7 +204,22 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <div id="receiptWrap" class="receipt-wrap hidden">
+    <div class="receipt" id="receiptCard">
+      <div class="receipt-brand">عبدالله خميس</div>
+      <div class="receipt-rule"></div>
+      <p class="receipt-title">بطاقة تسجيل</p>
+      <div class="receipt-form" id="rcForm"></div>
+      <div class="receipt-name" id="rcName"></div>
+      <div class="receipt-serial" id="rcSerial"></div>
+      <div class="receipt-date" id="rcDate"></div>
+      <div class="receipt-foot">احتفظ بهذه البطاقة كإثبات للتسجيل</div>
+    </div>
+    <button class="btn btn--outline" id="btnSaveReceipt" type="button"><span>حفظ البطاقة كصورة</span></button>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
   <script src="./config.js"></script>
   <script src="./qtypes.js"></script>
   <script src="./app.js"></script>

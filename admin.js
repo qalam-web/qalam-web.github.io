@@ -951,6 +951,7 @@
 
   function renderAll() {
     renderStats();
+    renderCharts();
     renderTable();
     renderQuestions();
     renderSettings();
@@ -1046,6 +1047,314 @@
   function slugFromTitle(title) {
     const latin = String(title || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
     return latin || ('form-' + Math.random().toString(36).slice(2, 6));
+  }
+
+  /* ------------------------------------------------------------
+     نسخة احتياطية كاملة (JSON) — للمدير العام
+     ------------------------------------------------------------ */
+
+  function downloadBlob(text, filename, type) {
+    const blob = new Blob([text], { type: type || 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  async function fetchAllRows(table, orderCol) {
+    const cl = client();
+    const out = [];
+    for (let from = 0; ; from += 1000) {
+      const res = await cl.from(table).select('*').order(orderCol, { ascending: true }).order('id', { ascending: true }).range(from, from + 999);
+      const rows = must(res) || [];
+      out.push(...rows);
+      if (rows.length < 1000) break;
+    }
+    return out;
+  }
+
+  async function runBackup() {
+    if (!isSuper()) return;
+    const btn = el('btnBackup');
+    const status = el('backupStatus');
+    btn.disabled = true;
+    status.textContent = 'جارٍ تجهيز النسخة…';
+    try {
+      const cl = client();
+      const forms = await fetchAllRows('forms', 'created_at');
+      const questions = await fetchAllRows('form_questions', 'created_at');
+      const submissions = await fetchAllRows('submissions', 'created_at');
+      let allowances = [];
+      try { allowances = await fetchAllRows('device_allowances', 'created_at'); } catch (_) { allowances = []; }
+      const countRes = await cl.from('submissions').select('id', { count: 'exact', head: true });
+      if (countRes.error) throw countRes.error;
+      if (countRes.count != null && countRes.count !== submissions.length) {
+        throw new Error('عدد السجلات لا يطابق (' + submissions.length + ' من ' + countRes.count + '). أعد المحاولة.');
+      }
+      const data = {
+        app: 'qalam-forms',
+        backup_version: 1,
+        exported_at: new Date().toISOString(),
+        exported_by: (state.access && state.access.email) || (el('userEmail') && el('userEmail').textContent) || '',
+        counts: { forms: forms.length, questions: questions.length, submissions: submissions.length, device_allowances: allowances.length },
+        forms: forms.map((f) => Object.assign({}, f, {
+          questions: questions.filter((q) => q.form_id === f.id).sort((a, b) => (a.position || 0) - (b.position || 0)),
+          submissions: submissions.filter((s) => s.form_id === f.id)
+        })),
+        device_allowances: allowances
+      };
+      const d = new Date();
+      const p2 = (n) => String(n).padStart(2, '0');
+      const name = 'backup_' + d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + '_' + p2(d.getHours()) + p2(d.getMinutes()) + '.json';
+      downloadBlob(JSON.stringify(data, null, 2), name);
+      status.textContent = 'تم التنزيل: ' + name + ' — ' + toAr(forms.length) + ' فورم، ' + toAr(questions.length) + ' سؤال، ' + toAr(submissions.length) + ' مسجّل.';
+      toast('تم تنزيل النسخة الاحتياطية.');
+      window.__lastBackup = { name, counts: data.counts };
+    } catch (error) {
+      console.error(error);
+      status.textContent = 'تعذّر إنشاء النسخة.';
+      toast('تعذّر إنشاء النسخة: ' + ((error && error.message) || 'خطأ'), true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  /* ------------------------------------------------------------
+     نسخ فورم (الأسئلة والإعدادات والترتيب، بدون مسجلين)
+     ------------------------------------------------------------ */
+
+  function openDuplicateModal() {
+    const f = curForm();
+    if (!f) return;
+    const body = document.createElement('div');
+    body.style.display = 'flex'; body.style.flexDirection = 'column'; body.style.gap = '14px';
+    const nameInput = makeInput('input', 'form-input', 'text');
+    nameInput.value = '(نسخة من) ' + formName(f);
+    const slugInput = makeInput('input', 'form-input', 'text');
+    slugInput.dir = 'ltr';
+    const base = (f.slug + '-copy').slice(0, 56);
+    slugInput.value = base;
+    const hint = document.createElement('p');
+    hint.className = 'set-hint';
+    hint.textContent = 'تُنسخ الأسئلة والإعدادات والترتيب فقط، بدون أي مسجّلين. تُنشأ النسخة «مغلقة» حتى تفتحها بنفسك من الإعدادات.';
+    body.appendChild(makeField('اسم النسخة', nameInput));
+    body.appendChild(makeField('الرابط المختصر الجديد (Slug)', slugInput));
+    body.appendChild(hint);
+    (async () => {
+      let s = base; let i = 2;
+      try { while (await db.slugTaken(s, f.id)) { s = base.slice(0, 54) + '-' + i; i += 1; if (i > 50) break; } } catch (_) { /* ignore */ }
+      slugInput.value = s;
+    })();
+    openModal({
+      title: 'نسخ الفورم',
+      sub: 'ينشئ فورمًا جديدًا بنفس الأسئلة والإعدادات.',
+      body,
+      buttons: [
+        { label: 'إلغاء', className: 'btn--ghost', onClick: closeModal },
+        {
+          label: 'إنشاء النسخة',
+          className: 'btn--primary',
+          onClick: async (btn) => {
+            const title = nameInput.value.trim();
+            const slug = slugInput.value.trim().toLowerCase();
+            if (!title) { toast('اكتب اسم النسخة.', true); return; }
+            if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || slug.length > 60) { toast('الرابط المختصر: حروف إنجليزية صغيرة وأرقام وشرطات فقط.', true); return; }
+            btn.disabled = true;
+            await duplicateForm(title, slug, btn);
+          }
+        }
+      ]
+    });
+  }
+
+  async function duplicateForm(title, slug, btn) {
+    const src = state.settings || {};
+    const srcQs = state.questions.slice().sort((a, b) => (a.position || 0) - (b.position || 0));
+    let newRow = null;
+    try {
+      const row = {};
+      Object.keys(src).forEach((k) => { if (['id', 'created_at', 'updated_at', 'slug'].indexOf(k) === -1) row[k] = src[k]; });
+      row.slug = slug;
+      row.admin_name = title;
+      row.form_title = '(نسخة من) ' + (src.form_title || formName(curForm()));
+      row.is_open = false;
+      newRow = await db.createForm(row);
+      const cl = client();
+      must(await cl.from('form_questions').delete().eq('form_id', newRow.id));
+      const idMap = new Map();
+      srcQs.forEach((q) => idMap.set(q.id, (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : null));
+      const rows = srcQs.map((q, i) => {
+        const r = {};
+        Object.keys(q).forEach((k) => { if (['id', 'created_at', 'form_id'].indexOf(k) === -1) r[k] = q[k]; });
+        if (idMap.get(q.id)) r.id = idMap.get(q.id);
+        r.form_id = newRow.id;
+        r.position = i + 1;
+        if (q.show_if && q.show_if.q && idMap.get(q.show_if.q)) r.show_if = Object.assign({}, q.show_if, { q: idMap.get(q.show_if.q) });
+        else if (q.show_if && q.show_if.q) r.show_if = null;
+        return r;
+      });
+      if (rows.length) must(await cl.from('form_questions').insert(rows));
+      closeModal();
+      state.formId = newRow.id;
+      try { localStorage.setItem(FORM_KEY, newRow.id); } catch (_) { /* ignore */ }
+      await loadAll();
+      switchTab('settings');
+      toast('تم نسخ الفورم (' + toAr(rows.length) + ' سؤال). النسخة مغلقة حتى تفتحها.');
+    } catch (error) {
+      console.error(error);
+      if (newRow && newRow.id) { try { await db.deleteForm(newRow.id); } catch (_) { /* ignore */ } }
+      const m = String((error && error.message) || '');
+      toast(/duplicate|23505|forms_slug_key/i.test(m + (error && error.code)) ? 'هذا الرابط المختصر مستخدم لفورم آخر.' : 'تعذّر النسخ: ' + m, true);
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  /* ------------------------------------------------------------
+     الإحصائيات: رسوم تفاعلية لأسئلة الاختيار والتقييم والمقياس
+     ------------------------------------------------------------ */
+
+  const CHART_KINDS = ['radio', 'select', 'checkbox', 'rating', 'scale'];
+  const CH_COLORS = ['#065F46', '#D4AF37', '#0B7A5B', '#B8891A', '#3F8F76', '#8A6D14', '#6BB8A0', '#A9843A', '#2F5D50', '#E3C766', '#1D8A6A', '#7A5C10'];
+  const toLatinDigits = (v) => String(v == null ? '' : v).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+  const pct1 = (n, t) => (t ? Math.round((n / t) * 1000) / 10 : 0);
+
+  function chartData(q) {
+    const k = QT.kind(q);
+    const numeric = k === 'rating' || k === 'scale';
+    const labels = numeric ? Array.from({ length: k === 'rating' ? 5 : 10 }, (_, i) => String(i + 1)) : QT.options(q).slice();
+    const counts = new Map(labels.map((l) => [l, 0]));
+    let respondents = 0; let sum = 0; let nums = 0;
+    state.submissions.forEach((s) => {
+      const a = (Array.isArray(s.answers) ? s.answers : []).find((x) => x && x.id === q.id);
+      if (!a || String(a.value == null ? '' : a.value).trim() === '') return;
+      respondents += 1;
+      const vals = k === 'checkbox' ? QT.splitMulti(a.value) : [String(a.value).trim()];
+      vals.forEach((raw) => {
+        let key = raw;
+        if (numeric) { const n = parseInt(toLatinDigits(raw), 10); if (!n) return; key = String(n); sum += n; nums += 1; }
+        counts.set(key, (counts.get(key) || 0) + 1);
+      });
+    });
+    const rows = Array.from(counts.entries()).map(([label, count]) => ({ label, count }));
+    return { kind: k, numeric, rows, respondents, avg: nums ? sum / nums : 0, picks: rows.reduce((t, r) => t + r.count, 0) };
+  }
+
+  function chartCard(q) {
+    const d = chartData(q);
+    const card = document.createElement('div');
+    card.className = 'chart-card';
+    const head = document.createElement('div');
+    head.className = 'chart-head';
+    const h = document.createElement('h4');
+    h.textContent = q.label || 'سؤال';
+    const meta = document.createElement('span');
+    meta.className = 'chart-meta';
+    meta.textContent = toAr(d.respondents) + ' إجابة' + (d.numeric && d.respondents ? ' · المتوسط ' + toAr((Math.round(d.avg * 10) / 10).toString().replace('.', '٫')) : '') + (d.kind === 'checkbox' ? ' · اختيارات متعددة' : '');
+    const toggle = document.createElement('div');
+    toggle.className = 'chart-toggle';
+    const bBar = document.createElement('button'); bBar.type = 'button'; bBar.textContent = 'أعمدة'; bBar.className = 'is-on';
+    const bDon = document.createElement('button'); bDon.type = 'button'; bDon.textContent = 'دائري';
+    toggle.appendChild(bBar); toggle.appendChild(bDon);
+    const hl = document.createElement('div'); hl.className = 'chart-title-wrap';
+    hl.appendChild(h); hl.appendChild(meta);
+    head.appendChild(hl); head.appendChild(toggle);
+    card.appendChild(head);
+
+    const total = d.picks;
+    const body = document.createElement('div');
+    body.className = 'chart-body';
+    card.appendChild(body);
+    const tip = document.createElement('div'); tip.className = 'chart-tip'; card.appendChild(tip);
+
+    const rowsEl = [];
+    function setHover(i) {
+      rowsEl.forEach((r, j) => r.classList.toggle('is-hover', i === j));
+      body.querySelectorAll('[data-seg]').forEach((s) => s.classList.toggle('is-hover', Number(s.dataset.seg) === i));
+      const c = body.querySelector('.donut-center');
+      if (i == null || i < 0) { tip.textContent = ''; if (c) c.innerHTML = ''; if (c) { c.appendChild(document.createTextNode(toAr(total))); } return; }
+      const r = d.rows[i];
+      tip.textContent = r.label + ': ' + toAr(r.count) + ' (' + toAr(String(pct1(r.count, total)).replace('.', '٫')) + '٪)';
+      if (c) c.textContent = toAr(String(pct1(r.count, total)).replace('.', '٫')) + '٪';
+    }
+
+    function drawList(withBars) {
+      const list = document.createElement('div'); list.className = 'chart-rows';
+      rowsEl.length = 0;
+      d.rows.forEach((r, i) => {
+        const p = pct1(r.count, total);
+        const row = document.createElement('div'); row.className = 'chart-row'; row.dataset.row = String(i);
+        const lab = document.createElement('div'); lab.className = 'chart-label';
+        const dot = document.createElement('i'); dot.style.background = CH_COLORS[i % CH_COLORS.length];
+        const tx = document.createElement('span'); tx.textContent = d.numeric ? (d.kind === 'rating' ? r.label + ' ★' : r.label) : r.label;
+        lab.appendChild(dot); lab.appendChild(tx);
+        const val = document.createElement('div'); val.className = 'chart-val'; val.textContent = toAr(r.count) + ' · ' + toAr(String(p).replace('.', '٫')) + '٪';
+        row.appendChild(lab);
+        if (withBars) {
+          const track = document.createElement('div'); track.className = 'chart-track';
+          const fill = document.createElement('div'); fill.className = 'chart-fill'; fill.style.width = Math.max(p, r.count ? 2 : 0) + '%'; fill.style.background = CH_COLORS[i % CH_COLORS.length];
+          track.appendChild(fill); row.appendChild(track);
+        }
+        row.appendChild(val);
+        row.addEventListener('mouseenter', () => setHover(i));
+        row.addEventListener('mouseleave', () => setHover(-1));
+        row.addEventListener('click', () => setHover(i));
+        rowsEl.push(row); list.appendChild(row);
+      });
+      return list;
+    }
+
+    function drawDonut() {
+      const wrap = document.createElement('div'); wrap.className = 'donut-wrap';
+      const NS = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 120 120'); svg.setAttribute('class', 'donut');
+      const R = 46; const C = 2 * Math.PI * R;
+      const bg = document.createElementNS(NS, 'circle'); bg.setAttribute('cx', 60); bg.setAttribute('cy', 60); bg.setAttribute('r', R); bg.setAttribute('fill', 'none'); bg.setAttribute('stroke', 'rgba(24,24,27,.07)'); bg.setAttribute('stroke-width', 18);
+      svg.appendChild(bg);
+      let off = 0;
+      d.rows.forEach((r, i) => {
+        if (!r.count || !total) return;
+        const len = (r.count / total) * C;
+        const c = document.createElementNS(NS, 'circle');
+        c.setAttribute('cx', 60); c.setAttribute('cy', 60); c.setAttribute('r', R); c.setAttribute('fill', 'none');
+        c.setAttribute('stroke', CH_COLORS[i % CH_COLORS.length]); c.setAttribute('stroke-width', 18);
+        c.setAttribute('stroke-dasharray', len + ' ' + (C - len)); c.setAttribute('stroke-dashoffset', String(-off));
+        c.setAttribute('transform', 'rotate(-90 60 60)'); c.setAttribute('data-seg', String(i)); c.setAttribute('class', 'donut-seg');
+        c.addEventListener('mouseenter', () => setHover(i)); c.addEventListener('mouseleave', () => setHover(-1)); c.addEventListener('click', () => setHover(i));
+        svg.appendChild(c); off += len;
+      });
+      const center = document.createElement('div'); center.className = 'donut-center'; center.textContent = toAr(total);
+      const box = document.createElement('div'); box.className = 'donut-box'; box.appendChild(svg); box.appendChild(center);
+      wrap.appendChild(box); wrap.appendChild(drawList(false));
+      return wrap;
+    }
+
+    function render(mode) {
+      body.textContent = '';
+      bBar.classList.toggle('is-on', mode === 'bar'); bDon.classList.toggle('is-on', mode === 'donut');
+      if (!total) { const e = document.createElement('p'); e.className = 'set-hint'; e.textContent = 'لا توجد إجابات على هذا السؤال بعد.'; body.appendChild(e); return; }
+      body.appendChild(mode === 'bar' ? drawList(true) : drawDonut());
+      tip.textContent = '';
+    }
+    bBar.addEventListener('click', () => render('bar'));
+    bDon.addEventListener('click', () => render('donut'));
+    render('bar');
+    return card;
+  }
+
+  function renderCharts() {
+    const host = el('chartsHost');
+    if (!host) return;
+    host.textContent = '';
+    const qs = state.questions.filter((q) => q.is_active !== false && CHART_KINDS.indexOf(QT.kind(q)) !== -1);
+    const sum = el('chartsSummary');
+    if (sum) sum.textContent = toAr(state.submissions.length) + ' مسجّل · ' + toAr(qs.length) + ' سؤال قابل للرسم';
+    if (!qs.length) {
+      const p = document.createElement('p'); p.className = 'set-hint'; p.style.padding = '8px';
+      p.textContent = 'لا توجد أسئلة اختيار أو تقييم أو مقياس في هذا الفورم لعرض إحصائياتها.';
+      host.appendChild(p); return;
+    }
+    qs.forEach((q) => host.appendChild(chartCard(q)));
   }
 
   function openNewFormModal() {
@@ -2499,6 +2808,7 @@
 
   const TAB_META = {
     responses: { title: 'الاستجابات', sub: 'كل من أرسل بياناته عبر الاستمارة' },
+    stats: { title: 'الإحصائيات', sub: 'رسوم تفاعلية لأسئلة الاختيار والتقييم والمقياس' },
     questions: { title: 'الأسئلة', sub: 'أضف وعدّل ورتّب أسئلة الاستمارة' },
     settings: { title: 'الإعدادات', sub: 'السعة والجدولة ومنع التكرار ونصوص الموقع' },
     security: { title: 'الأمان وكلمة المرور', sub: 'تغيير كلمة مرور حسابك' },
@@ -2506,17 +2816,17 @@
   };
 
   function tabAllowed(tab) {
-    if (tab === 'responses') return can('view');
+    if (tab === 'responses' || tab === 'stats') return can('view');
     if (tab === 'questions' || tab === 'settings') return can('manage');
     if (tab === 'admins') return isSuper();
     return true;
   }
 
   function switchTab(tab) {
-    if (!tabAllowed(tab)) tab = ['responses', 'questions', 'settings', 'security'].find(tabAllowed) || 'security';
+    if (!tabAllowed(tab)) tab = ['responses', 'stats', 'questions', 'settings', 'security'].find(tabAllowed) || 'security';
     state.tab = tab;
 
-    ['responses', 'questions', 'settings', 'security', 'admins'].forEach((name) => {
+    ['responses', 'stats', 'questions', 'settings', 'security', 'admins'].forEach((name) => {
       const panel = el('tab' + name.charAt(0).toUpperCase() + name.slice(1));
       if (panel) panel.classList.toggle('hidden', name !== tab);
     });
@@ -2529,6 +2839,7 @@
     el('tabSub').textContent = TAB_META[tab].sub;
     el('btnExport').classList.toggle('hidden', tab !== 'responses' || !can('export'));
     if (tab === 'admins') loadAdmins();
+    if (tab === 'stats') renderCharts();
   }
 
   /* ------------------------------------------------------------
@@ -2905,6 +3216,8 @@
   el('btnExport').addEventListener('click', exportExcel);
   el('btnNewForm').addEventListener('click', () => { if (isSuper()) openNewFormModal(); });
   el('btnDeleteForm').addEventListener('click', () => { if (isSuper()) confirmDeleteForm(); });
+  el('btnDupForm').addEventListener('click', () => { if (isSuper()) openDuplicateModal(); });
+  el('btnBackup').addEventListener('click', runBackup);
 
   el('btnAddQuestion').addEventListener('click', () => openQuestionModal(null));
 

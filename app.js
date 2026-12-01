@@ -294,6 +294,14 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
       return data || { accepting: true, reason: 'open' };
     },
 
+    async receipt() {
+      try {
+        const { data, error } = await client().rpc('my_receipt', { p_form: state.settings.id, p_device: deviceId() });
+        if (error) return null;
+        return data || null;
+      } catch (_) { return null; }
+    },
+
     async submit(payload) {
       const { error } = await client().from('submissions').insert({
         form_id: state.settings.id,
@@ -335,9 +343,95 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
   }
 
   function markSubmitted(id) {
+    clearDraft(id);
     const k = submittedKey(id);
     try { localStorage.setItem(k, 'true'); } catch (_) { /* ignore */ }
     try { document.cookie = k + '=true; max-age=31536000; path=/; SameSite=Lax'; } catch (_) { /* ignore */ }
+  }
+
+  /* ---- مسودة الإجابات: ak_draft_<form.id> ---- */
+  function draftKey(id) { return 'ak_draft_' + id; }
+  function clearDraft(id) { try { localStorage.removeItem(draftKey(id)); } catch (_) { /* ignore */ } }
+  function persistDraft(includeCurrent) {
+    if (DEMO || !state.settings || !state.settings.id || state.done) return;
+    const all = state.allQuestions || state.questions;
+    const o = {};
+    state.answers.forEach((v, k) => {
+      const q = all.find((x) => x.id === k);
+      if (!q || isFileQ(q)) return;
+      if (String(v == null ? '' : v) !== '') o[k] = v;
+    });
+    const cur = state.questions[state.index];
+    if (includeCurrent && cur && !isFileQ(cur)) {
+      try { const v = readCurrent(cur); if (String(v == null ? '' : v) !== '') o[cur.id] = v; else delete o[cur.id]; } catch (_) { /* ignore */ }
+    }
+    try { localStorage.setItem(draftKey(state.settings.id), JSON.stringify({ a: o, q: cur ? cur.id : null, t: Date.now() })); } catch (_) { /* ignore */ }
+  }
+  let draftTimer = null;
+  function persistDraftSoon() { clearTimeout(draftTimer); draftTimer = setTimeout(() => persistDraft(true), 250); }
+  function restoreDraft() {
+    if (DEMO || !state.settings || !state.settings.id) return false;
+    let d = null;
+    try { d = JSON.parse(localStorage.getItem(draftKey(state.settings.id)) || 'null'); } catch (_) { d = null; }
+    if (!d || !d.a) return false;
+    const all = state.allQuestions || state.questions;
+    let n = 0;
+    Object.keys(d.a).forEach((id) => { if (all.some((q) => q.id === id)) { state.answers.set(id, d.a[id]); n += 1; } });
+    if (!n) return false;
+    recomputeQuestions();
+    let i = state.questions.findIndex((q) => q.id === d.q);
+    if (i < 0) { i = state.questions.findIndex((q) => !state.answers.has(q.id)); }
+    state.index = Math.max(0, i);
+    return true;
+  }
+
+  /* ---- بطاقة الإيصال ---- */
+  function receiptKey(id) { return 'ak_receipt_' + id; }
+  function readReceipt(id) { try { return JSON.parse(localStorage.getItem(receiptKey(id)) || 'null'); } catch (_) { return null; } }
+  function saveReceipt(id, r) { try { localStorage.setItem(receiptKey(id), JSON.stringify(r)); } catch (_) { /* ignore */ } }
+  function fmtReceiptDate(iso) {
+    try { return new Date(iso).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }); } catch (_) { return String(iso || ''); }
+  }
+  function showReceipt(viewId, r) {
+    const wrap = el('receiptWrap');
+    if (!r || !wrap) { if (wrap) wrap.classList.add('hidden'); return; }
+    const formName = (state.settings.form_title || '').trim() || state.settings.slug || '';
+    el('rcForm').textContent = formName;
+    el('rcName').textContent = r.name || '';
+    el('rcSerial').textContent = '#' + String(r.serial || 0).padStart(4, '0');
+    el('rcDate').textContent = fmtReceiptDate(r.at);
+    const host = el(viewId);
+    const foot = host.querySelector('.card-foot');
+    host.insertBefore(wrap, foot || null);
+    wrap.classList.remove('hidden');
+  }
+  async function saveReceiptImage() {
+    const btn = el('btnSaveReceipt');
+    if (!window.html2canvas) { toast('تعذّر تحميل أداة الحفظ. تحقّق من الاتصال.', true); return; }
+    btn.disabled = true;
+    try {
+      const canvas = await window.html2canvas(el('receiptCard'), { scale: 2, backgroundColor: '#FAF7F2', useCORS: true });
+      const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'بطاقة-تسجيل-' + (el('rcSerial').textContent || '').replace('#', '') + '.png';
+      document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      toast('تم حفظ البطاقة كصورة.');
+    } catch (e) {
+      console.error(e);
+      toast('تعذّر حفظ البطاقة.', true);
+    } finally { btn.disabled = false; }
+  }
+
+  async function prepareReceipt(info) {
+    const id = state.settings.id;
+    let r = null;
+    const got = await api.receipt();
+    if (got && got.serial) r = { name: got.full_name || (info && info.name) || '', serial: got.serial, at: got.created_at };
+    if (r) saveReceipt(id, r);
+    return r || readReceipt(id);
   }
 
   function clearSubmittedMark(id) {
@@ -366,6 +460,11 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
       linkEl.classList.add('hidden');
     }
     showView('viewBlocked');
+    if (!DEMO) {
+      const local = readReceipt(state.settings.id);
+      showReceipt('viewBlocked', local);
+      if (!local) prepareReceipt(null).then((r) => { if (r) showReceipt('viewBlocked', r); });
+    }
   }
 
   function showView(id) {
@@ -790,8 +889,10 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
 
   function startForm() {
     state.index = 0;
+    const restored = restoreDraft();
     showView('viewForm');
     renderStep(1);
+    if (restored) toast('تم استرجاع إجاباتك المحفوظة. أكمل من حيث توقفت.');
   }
 
   function setBusy(busy) {
@@ -824,6 +925,7 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
 
     if (state.index < state.questions.length - 1) {
       state.index += 1;
+      persistDraft(false);
       renderStep(1);
     } else {
       await submitAll();
@@ -836,6 +938,7 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
     state.answers.set(question.id, readCurrent(question));
     recomputeQuestions();
     state.index -= 1;
+    persistDraft(false);
     renderStep(-1);
   }
 
@@ -961,6 +1064,15 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
     }
 
     showView('viewDone');
+    state.done = true;
+    if (!DEMO) {
+      const local = readReceipt(state.settings.id);
+      if (already && local) showReceipt('viewDone', local);
+      else {
+        const wrap = el('receiptWrap'); if (wrap) wrap.classList.add('hidden');
+        prepareReceipt(info).then((r) => { if (r) showReceipt('viewDone', r); });
+      }
+    }
   }
 
   /* ------------------------------------------------------------
@@ -1095,8 +1207,9 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
     goNext();
   });
 
-  el('stepsHost').addEventListener('input', clearError);
-  el('stepsHost').addEventListener('change', clearError);
+  el('stepsHost').addEventListener('input', () => { clearError(); persistDraftSoon(); });
+  el('stepsHost').addEventListener('change', () => { clearError(); persistDraftSoon(); });
+  el('btnSaveReceipt').addEventListener('click', saveReceiptImage);
 
   boot();
 })();
