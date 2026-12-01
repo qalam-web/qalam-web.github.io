@@ -850,7 +850,7 @@
           className: 'btn--primary',
           onClick: async (btn) => {
             const title = nameInput.value.trim();
-            const slug = slugInput.value.trim().toLowerCase();
+            const slug = (slugInput.value.trim() || slugFromTitle(title)).toLowerCase();
             if (!title) { toast('اكتب اسم الفورم.', true); return; }
             if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || slug.length > 60) {
               toast('الرابط المختصر: حروف إنجليزية صغيرة وأرقام وشرطات فقط.', true);
