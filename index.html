@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>عبدالله خميس — استمارة التسجيل</title>
+  <meta name="theme-color" content="#FAF7F2" />
+  <meta name="description" content="استمارة تسجيل إلكترونية — سؤال واحد في كل خطوة، بتصميم مستوحى من الورق العربي." />
+  <meta name="robots" content="noindex" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Aref+Ruqaa:wght@400;700&family=Amiri:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Sans+Arabic:wght@200;300;400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['IBM Plex Sans Arabic', 'system-ui', 'sans-serif'] },
+          colors: { paper: '#FAF7F2', ink: '#18181B', gold: '#D4AF37', emerald: '#065F46' }
+        }
+      }
+    };
+  </script>
+
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body class="font-sans">
+
+  <div class="scene" aria-hidden="true">
+    <div class="scene-grid"></div>
+    <span class="orb orb-a"></span>
+    <span class="orb orb-b"></span>
+    <span class="orb orb-c"></span>
+  </div>
+
+  <div id="demoBanner" class="demo-banner hidden">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" /><path d="M12 8v5" stroke-linecap="round" /><circle cx="12" cy="16.2" r=".9" fill="currentColor" stroke="none" />
+    </svg>
+    <span id="demoBannerText">وضع المعاينة — البيانات لن تُحفظ</span>
+  </div>
+
+  <div class="page">
+
+    <header class="topbar">
+      <div class="brand-signature">
+        <span class="sig-name">عبدالله خميس</span>
+        <span class="brand-tag">منصة جمع البيانات</span>
+      </div>
+      <a class="topbar-link" href="./admin.html">لوحة التحكم</a>
+    </header>
+
+    <main class="stage">
+
+      <!-- شاشة الترحيب -->
+      <section id="viewWelcome" class="card welcome hidden">
+        <p class="brand-tag" style="font-size:12px">بسم الله الرحمن الرحيم</p>
+
+        <div class="welcome-frame">
+          <h1 class="welcome-sig">عبدالله خميس</h1>
+        </div>
+
+        <div class="ornament" aria-hidden="true">
+          <span class="line"></span>
+          <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.3">
+            <path d="M16 3l3.2 9.8L29 16l-9.8 3.2L16 29l-3.2-9.8L3 16l9.8-3.2z" />
+            <circle cx="16" cy="16" r="2.6" />
+          </svg>
+          <span class="line"></span>
+        </div>
+
+        <h2 class="welcome-title" id="welcomeTitle">استمارة التسجيل</h2>
+        <p class="welcome-text" id="welcomeText">
+          أهلًا بك في رحاب العربية. هذه الاستمارة القصيرة تجمع بياناتك سؤالًا بعد سؤال، كما تُقلَّب صفحات مخطوط أنيق.
+          اكتب بثقة، فبياناتك محفوظة ولا تُشارك مع أحد.
+        </p>
+
+        <div class="welcome-meta">
+          <span id="welcomeMetaCount">٤ أسئلة</span>
+          <span class="dot"></span>
+          <span>أقل من دقيقة</span>
+          <span class="dot"></span>
+          <span>بيانات محفوظة</span>
+        </div>
+
+        <button class="btn btn--primary btn--start" id="btnStart" type="button">
+          ابدأ الآن
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M14 6l-6 6 6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </section>
+
+      <!-- تحميل -->
+      <section id="viewLoading" class="card card--skeleton hidden" aria-hidden="true">
+        <div class="sk-line sk-line--lg"></div>
+        <div class="sk-line"></div>
+        <div class="sk-block"></div>
+        <div class="sk-line sk-line--sm"></div>
+      </section>
+
+      <!-- مغلق -->
+      <section id="viewClosed" class="card card--center hidden">
+        <div class="badge-ico">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <rect x="4.5" y="10.5" width="15" height="10" rx="2.5" />
+            <path d="M8.2 10.5V8a3.8 3.8 0 017.6 0v2.5" stroke-linecap="round" />
+            <circle cx="12" cy="15.4" r="1.15" fill="currentColor" stroke="none" />
+          </svg>
+        </div>
+        <h2 class="card-title">التسجيل مغلق حاليًا</h2>
+        <p class="card-text" id="closedMessage">نعتذر، استقبال البيانات متوقف في الوقت الحالي.</p>
+        <p class="card-foot">يمكنك المحاولة مرة أخرى لاحقًا</p>
+      </section>
+
+      <!-- نجاح / مسجل مسبقًا -->
+      <section id="viewDone" class="card card--center hidden">
+        <div class="check-wrap">
+          <svg class="check" viewBox="0 0 56 56" aria-hidden="true">
+            <circle class="check-ring" cx="28" cy="28" r="24" fill="none" stroke-width="2.5" />
+            <path class="check-mark" d="M17.5 28.8l7.2 7.2 14-15" fill="none" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </div>
+        <h2 class="card-title" id="doneTitle">تم تسجيل بياناتك بنجاح</h2>
+        <p class="card-text" id="doneText">شكرًا لك، وصلت بياناتك إلينا.</p>
+        <div class="done-pill" id="donePill"></div>
+        <p class="card-foot">يمكنك إغلاق الصفحة الآن</p>
+      </section>
+
+      <!-- خطأ -->
+      <section id="viewError" class="card card--center hidden">
+        <div class="badge-ico badge-ico--warn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <path d="M12 3.6l9 15.6H3z" stroke-linejoin="round" />
+            <path d="M12 9.6v4.2" stroke-linecap="round" /><circle cx="12" cy="16.4" r=".9" fill="currentColor" stroke="none" />
+          </svg>
+        </div>
+        <h2 class="card-title">تعذّر تحميل الاستمارة</h2>
+        <p class="card-text" id="errorText">حدث خطأ غير متوقع. حدّث الصفحة وحاول مرة أخرى.</p>
+        <button class="btn btn--ghost btn--sm" id="btnRetry" type="button">إعادة المحاولة</button>
+      </section>
+
+      <!-- الاستمارة -->
+      <section id="viewForm" class="card card--form hidden">
+        <div class="progress-head">
+          <div class="progress-top">
+            <span class="progress-count" id="stepLabel">السؤال <b>١</b> من ٤</span>
+            <span class="progress-pct" id="progressPct">٢٥٪</span>
+          </div>
+          <div class="progress-track"><span class="progress-fill" id="progressFill"></span></div>
+          <div class="progress-dots" id="progressDots"></div>
+        </div>
+
+        <div class="form-intro" id="formIntro">
+          <h1 class="form-title" id="formTitle">استمارة التسجيل</h1>
+          <p class="form-sub" id="formSubtitle"></p>
+        </div>
+
+        <div class="steps-host" id="stepsHost"></div>
+
+        <div class="actions">
+          <button id="btnPrev" class="btn btn--ghost" type="button">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M10 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            السابق
+          </button>
+          <button id="btnNext" class="btn btn--primary" type="button">
+            <span id="btnNextLabel">التالي</span>
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M14 6l-6 6 6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+      </section>
+
+    </main>
+
+    <footer class="page-foot">
+      <span class="orn" aria-hidden="true">✦</span>
+      <span>تصميم وإشراف: <span class="sig-mini">عبدالله خميس</span></span>
+      <span class="orn" aria-hidden="true">✦</span>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
