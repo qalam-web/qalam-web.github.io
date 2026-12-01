@@ -205,16 +205,6 @@ begin
 end $function$
 ;
 
-CREATE OR REPLACE FUNCTION public.admin_my_access()
- RETURNS jsonb
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'public'
-AS $function$
-  select to_jsonb(p) - 'created_at' - 'updated_at' from public.admin_row() p where p.email is not null;
-$function$
-;
-
 CREATE OR REPLACE FUNCTION public.admin_row()
  RETURNS admin_permissions
  LANGUAGE sql
@@ -224,6 +214,16 @@ AS $function$
   select p.* from public.admin_permissions p
   where lower(p.email) = lower(coalesce(auth.jwt() ->> 'email', '')) and p.is_active
   limit 1;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.admin_my_access()
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select to_jsonb(p) - 'created_at' - 'updated_at' from public.admin_row() p where p.email is not null;
 $function$
 ;
 
