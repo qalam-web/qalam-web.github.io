@@ -5,7 +5,7 @@
 
 /* رابط تطبيق الويب (Google Apps Script) لرفع الملفات إلى Google Drive.
    ضع هنا الرابط الذي ينتهي بـ /exec بعد نشر السكربت. */
-const APPS_SCRIPT_URL = '';
+const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyQKkdZ-e6yX6u3DZ2mwRfDQoKqMCtoRmWBsarq5gAmWNFY1RW9FHe1LxXHanek-ZDuCw/exec';
 
 /* الحد الأقصى الافتراضي لحجم الملف بالميجابايت */
 const DEFAULT_MAX_FILE_MB = 15;
