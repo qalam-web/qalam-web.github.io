@@ -933,7 +933,7 @@ const DEFAULT_MAX_FILE_MB = 15;
 
       applyBranding();
 
-      if (!DEMO && state.settings.block_duplicate_device && hasSubmittedMark(state.settings.id)) {
+      if (!DEMO && state.settings.block_dup_device !== false && hasSubmittedMark(state.settings.id)) {
         showBlocked();
         return;
       }
