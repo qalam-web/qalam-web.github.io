@@ -35,7 +35,9 @@
     questions: [],
     submissions: [],
     tab: 'responses',
-    search: ''
+    search: '',
+    selected: new Set(),
+    admins: []
   };
 
   /* ------------------------------------------------------------
@@ -95,6 +97,31 @@
       const res = await client().rpc('is_admin');
       if (res.error) throw res.error;
       return res.data === true;
+    },
+    async insertSubmission(row) {
+      must(await client().from('submissions').insert(row));
+    },
+    async deleteMany(ids) {
+      must(await client().from('submissions').delete().in('id', ids));
+    },
+    async resetAll() {
+      must(await client().from('submissions').delete().not('id', 'is', null));
+    },
+    async clearDevice(id) {
+      must(await client().from('submissions').update({ device_id: null }).eq('id', id));
+    },
+    async changePassword(pw) {
+      const res = await client().auth.updateUser({ password: pw });
+      if (res.error) throw res.error;
+    },
+    async listAdmins() {
+      return must(await client().rpc('admin_list_admins')) || [];
+    },
+    async addAdmin(email, password) {
+      must(await client().rpc('admin_add_admin', { p_email: email, p_password: password || null }));
+    },
+    async removeAdmin(email) {
+      must(await client().rpc('admin_remove_admin', { p_email: email }));
     }
   };
 
@@ -194,7 +221,17 @@
     async deleteSubmission(id) {
       demoStore.submissions = demoStore.submissions.filter((s) => s.id !== id);
     },
-    async isAdmin() { return true; }
+    async isAdmin() { return true; },
+    async insertSubmission(row) {
+      demoStore.submissions.push(Object.assign({ id: 's-' + Math.random().toString(36).slice(2, 8), created_at: new Date().toISOString() }, row));
+    },
+    async deleteMany(ids) { demoStore.submissions = demoStore.submissions.filter((x) => ids.indexOf(x.id) === -1); },
+    async resetAll() { demoStore.submissions = []; },
+    async clearDevice(id) { const x = demoStore.submissions.find((r) => r.id === id); if (x) x.device_id = null; },
+    async changePassword() {},
+    async listAdmins() { return [{ email: 'demo@example.com' }]; },
+    async addAdmin() {},
+    async removeAdmin() {}
   };
 
   const db = DEMO ? demoDb : liveDb;
@@ -271,23 +308,42 @@
   function renderStats() {
     const now = new Date();
     const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const startWeek = startToday - 6 * 86400000;
 
     let today = 0;
-    let week = 0;
+    let last = 0;
 
     state.submissions.forEach((s) => {
       const t = new Date(s.created_at).getTime();
       if (!Number.isNaN(t)) {
         if (t >= startToday) today += 1;
-        if (t >= startWeek) week += 1;
+        if (t > last) last = t;
       }
     });
 
-    el('statTotal').textContent = toAr(state.submissions.length);
+    const total = state.submissions.length;
+    const max = Number((state.settings || {}).max_capacity) || 0;
+
+    el('statTotal').textContent = toAr(total);
     el('statToday').textContent = toAr(today);
-    el('statWeek').textContent = toAr(week);
-    el('navCount').textContent = toAr(state.submissions.length);
+    el('statLast').textContent = last ? fmtDate(new Date(last).toISOString()) : '—';
+    el('navCount').textContent = toAr(total);
+
+    const card = el('capCard');
+    if (max > 0) {
+      const remain = Math.max(0, max - total);
+      const pct = Math.min(100, Math.round((total / max) * 100));
+      el('statRemain').textContent = toAr(remain);
+      el('statRemainLabel').textContent = 'المقاعد المتبقية من ' + toAr(max);
+      el('capText').textContent = toAr(total) + ' من ' + toAr(max) + ' — ' + toAr(pct) + '٪';
+      el('capFill').style.width = pct + '%';
+      card.classList.toggle('is-full', total >= max);
+    } else {
+      el('statRemain').textContent = '∞';
+      el('statRemainLabel').textContent = 'المقاعد المتبقية (بدون حد)';
+      el('capText').textContent = 'بدون حد أقصى — ' + toAr(total) + ' مسجّل';
+      el('capFill').style.width = '0%';
+      card.classList.remove('is-full');
+    }
   }
 
   /* ------------------------------------------------------------
@@ -335,6 +391,20 @@
 
     const thead = document.createElement('thead');
     const headRow = document.createElement('tr');
+    const thCheck = document.createElement('th');
+    thCheck.className = 'cell-check';
+    const allBox = document.createElement('input');
+    allBox.type = 'checkbox';
+    allBox.title = 'تحديد الكل';
+    allBox.checked = rows.length > 0 && rows.every((r) => state.selected.has(r.id));
+    allBox.addEventListener('change', () => {
+      rows.forEach((r) => { if (allBox.checked) state.selected.add(r.id); else state.selected.delete(r.id); });
+      renderTable();
+      updateBulk();
+    });
+    thCheck.appendChild(allBox);
+    headRow.appendChild(thCheck);
+
     ['#', 'التاريخ', 'الاسم الكامل', 'رقم الهاتف'].concat(cols.map((c) => c.label)).concat(['إجراءات'])
       .forEach((label) => {
         const th = document.createElement('th');
@@ -348,6 +418,18 @@
 
     rows.forEach((s, index) => {
       const tr = document.createElement('tr');
+
+      const tdCheck = document.createElement('td');
+      tdCheck.className = 'cell-check';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = state.selected.has(s.id);
+      box.addEventListener('change', () => {
+        if (box.checked) state.selected.add(s.id); else state.selected.delete(s.id);
+        updateBulk();
+      });
+      tdCheck.appendChild(box);
+      tr.appendChild(tdCheck);
 
       const idx = document.createElement('td');
       idx.className = 'cell-index';
@@ -379,8 +461,8 @@
       });
 
       const actions = document.createElement('td');
-      const box = document.createElement('div');
-      box.className = 'row-actions';
+      const abox = document.createElement('div');
+      abox.className = 'row-actions';
 
       const edit = document.createElement('button');
       edit.type = 'button';
@@ -396,9 +478,18 @@
       del.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 7h14M9.5 7V5.5h5V7M7 7l.8 12h8.4L17 7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
       del.addEventListener('click', () => confirmDeleteSubmission(s));
 
-      box.appendChild(edit);
-      box.appendChild(del);
-      actions.appendChild(box);
+      abox.appendChild(edit);
+      if (s.device_id) {
+        const dev = document.createElement('button');
+        dev.type = 'button';
+        dev.className = 'icon-btn';
+        dev.title = 'السماح لهذا الجهاز بالتسجيل مرة أخرى';
+        dev.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7" y="3.5" width="10" height="17" rx="2.4"/><path d="M10.5 17.5h3" stroke-linecap="round"/></svg>';
+        dev.addEventListener('click', () => confirmClearDevice(s));
+        abox.appendChild(dev);
+      }
+      abox.appendChild(del);
+      actions.appendChild(abox);
       tr.appendChild(actions);
 
       tbody.appendChild(tr);
@@ -426,7 +517,7 @@
 
     state.questions.forEach((q, index) => {
       const item = document.createElement('div');
-      item.className = 'q-item';
+      item.className = 'q-item' + (q.is_active === false ? ' is-hidden-q' : '');
 
       const order = document.createElement('div');
       order.className = 'q-order';
@@ -487,10 +578,45 @@
         meta.appendChild(chipOpts);
       }
 
+      if (q.is_active === false) {
+        const chipHidden = document.createElement('span');
+        chipHidden.className = 'chip chip--danger';
+        chipHidden.textContent = 'مخفي عن الزوار';
+        meta.appendChild(chipHidden);
+      }
+
       body.appendChild(meta);
+
+      if (q.hint) {
+        const hintLine = document.createElement('div');
+        hintLine.className = 'q-hint';
+        hintLine.textContent = 'تلميح: ' + q.hint;
+        body.appendChild(hintLine);
+      }
 
       const actions = document.createElement('div');
       actions.className = 'q-actions';
+
+      if (!isSystem) {
+        const eye = document.createElement('button');
+        eye.type = 'button';
+        eye.className = 'icon-btn';
+        const hiddenNow = q.is_active === false;
+        eye.title = hiddenNow ? 'إظهار السؤال للزوار' : 'إخفاء السؤال مؤقتًا';
+        eye.innerHTML = hiddenNow
+          ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.8"/></svg>'
+          : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l16 16M9.9 5.8A9 9 0 0112 5.5c6 0 9.5 6.5 9.5 6.5a16 16 0 01-3.2 3.9M6.1 7.7C3.7 9.5 2.5 12 2.5 12s3.5 6.5 9.5 6.5c1.4 0 2.7-.3 3.8-.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+        eye.addEventListener('click', async () => {
+          try {
+            await db.updateQuestion(q.id, { is_active: hiddenNow });
+            await loadAll();
+            toast(hiddenNow ? 'السؤال ظاهر للزوار الآن.' : 'تم إخفاء السؤال مؤقتًا.');
+          } catch (error) {
+            toast('تعذّر التعديل.', true);
+          }
+        });
+        actions.appendChild(eye);
+      }
 
       const edit = document.createElement('button');
       edit.type = 'button';
@@ -522,6 +648,20 @@
      الإعدادات
      ------------------------------------------------------------ */
 
+  function toLocalInput(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const p = (n) => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
+  function fromLocalInput(value) {
+    if (!value) return null;
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
+
   function renderSettings() {
     const s = state.settings || {};
 
@@ -534,6 +674,21 @@
     el('setTitle').value = s.form_title || '';
     el('setSubtitle').value = s.form_subtitle || '';
     el('setClosed').value = s.closed_message || '';
+    el('setStartBtn').value = s.start_button_text || '';
+    el('setThanks').value = s.thanks_message || '';
+    el('setFooter').value = s.footer_text || '';
+    el('setLinkText').value = s.link_text || '';
+    el('setLinkUrl').value = s.link_url || '';
+    el('capMax').value = s.max_capacity || '';
+    el('openAt').value = toLocalInput(s.open_at);
+    el('closeAt').value = toLocalInput(s.close_at);
+    el('togDupPhone').checked = s.block_dup_phone !== false;
+    el('togDupDevice').checked = s.block_dup_device !== false;
+    el('phoneFormat').value = s.phone_format === 'intl12' ? 'intl12' : 'eg11';
+    const nq = systemQuestion('full_name');
+    const pq = systemQuestion('phone');
+    el('setNameLabel').value = (nq && nq.label) || '';
+    el('setPhoneLabel').value = (pq && pq.label) || '';
 
     const link = new URL('./index.html', location.href).href;
     el('shareLink').textContent = link;
@@ -544,6 +699,15 @@
     renderTable();
     renderQuestions();
     renderSettings();
+    updateBulk();
+  }
+
+  function updateBulk() {
+    const valid = new Set(state.submissions.map((x) => x.id));
+    state.selected.forEach((id) => { if (!valid.has(id)) state.selected.delete(id); });
+    const n = state.selected.size;
+    el('btnBulkDelete').classList.toggle('hidden', n === 0);
+    el('bulkCount').textContent = toAr(n);
   }
 
   async function loadAll() {
@@ -666,6 +830,11 @@
     labelInput.placeholder = 'مثال: الفرقة الدراسية';
     body.appendChild(makeField('نص السؤال', labelInput));
 
+    const hintInput = makeInput('input', 'form-input', 'text');
+    hintInput.value = q.hint || '';
+    hintInput.placeholder = 'تلميح صغير يظهر تحت السؤال (اختياري)';
+    body.appendChild(makeField('نص التلميح', hintInput));
+
     const typeSelect = makeInput('select', 'form-input');
     Object.keys(TYPE_LABELS).forEach((key) => {
       const opt = document.createElement('option');
@@ -755,12 +924,13 @@
                   field_type: type,
                   options,
                   is_required: reqInput.checked,
+                  hint: hintInput.value.trim(),
                   position: maxPos + 1,
                   is_active: true,
                   field_key: null
                 });
               } else {
-                await db.updateQuestion(q.id, { label, field_type: type, options, is_required: reqInput.checked });
+                await db.updateQuestion(q.id, { label, field_type: type, options, is_required: reqInput.checked, hint: hintInput.value.trim() });
               }
 
               closeModal();
@@ -833,7 +1003,23 @@
      تعديل وحذف الاستجابات
      ------------------------------------------------------------ */
 
+  function submissionError(error) {
+    const m = String((error && error.message) || '');
+    if (/NAME_DUPLICATE|submissions_full_name_key/.test(m)) return 'هذا الاسم مسجّل لسجل آخر بالفعل.';
+    if (/PHONE_DUPLICATE/.test(m) || (error && error.code === '23505' && !/DEVICE/.test(m))) return 'هذا الرقم مسجّل لسجل آخر بالفعل.';
+    if (/DEVICE_DUPLICATE/.test(m)) return 'هذا الجهاز مسجّل بالفعل.';
+    if (/PHONE_FORMAT/.test(m)) {
+      return (state.settings && state.settings.phone_format === 'intl12')
+        ? 'رقم الهاتف لازم يكون ١٢ رقمًا إنجليزيًا ولا يبدأ بـ 01.'
+        : 'رقم الهاتف لازم يكون ١١ رقمًا إنجليزيًا ويبدأ بـ 01.';
+    }
+    if (/submissions_full_name_arabic_quad/.test(m)) return 'الاسم لازم يكون عربيًا ورباعيًا.';
+    return 'تعذّر الحفظ: ' + m;
+  }
+
   function openEditSubmission(submission) {
+    const isNew = !submission;
+    submission = submission || { answers: [] };
     const body = document.createElement('div');
     body.style.display = 'flex';
     body.style.flexDirection = 'column';
@@ -889,13 +1075,13 @@
     });
 
     openModal({
-      title: 'تعديل السجل',
-      sub: 'التعديل يُحفظ مباشرة في قاعدة البيانات.',
+      title: isNew ? 'إضافة مسجّل يدويًا' : 'تعديل السجل',
+      sub: isNew ? 'تُطبَّق نفس قواعد الاسم والهاتف ومنع التكرار.' : 'التعديل يُحفظ مباشرة في قاعدة البيانات.',
       body,
       buttons: [
         { label: 'إلغاء', className: 'btn--ghost', onClick: closeModal },
         {
-          label: 'حفظ التعديل',
+          label: isNew ? 'إضافة' : 'حفظ التعديل',
           className: 'btn--primary',
           onClick: async (btn) => {
             const phone = String(phoneInput.value || '').replace(/[\s\u00A0\u200e\u200f\-().]/g, '').trim();
@@ -922,20 +1108,21 @@
             btn.disabled = true;
 
             try {
-              await db.updateSubmission(submission.id, {
-                full_name: nameInput.value.trim(),
-                phone,
-                answers
-              });
+              if (isNew) {
+                await db.insertSubmission({ full_name: nameInput.value.trim(), phone, answers });
+              } else {
+                await db.updateSubmission(submission.id, {
+                  full_name: nameInput.value.trim(),
+                  phone,
+                  answers
+                });
+              }
               closeModal();
               await loadAll();
-              toast('تم حفظ التعديل.');
+              toast(isNew ? 'تمت إضافة المسجّل.' : 'تم حفظ التعديل.');
             } catch (error) {
               console.error(error);
-              const message = error && error.code === '23505'
-                ? 'هذا الرقم مسجّل لسجل آخر بالفعل.'
-                : ('تعذّر الحفظ: ' + ((error && error.message) || ''));
-              toast(message, true);
+              toast(submissionError(error), true);
               btn.disabled = false;
             }
           }
@@ -977,34 +1164,193 @@
     });
   }
 
+  function confirmClearDevice(submission) {
+    const body = document.createElement('div');
+    const p = document.createElement('p');
+    p.className = 'card-text';
+    p.style.marginTop = '0';
+    p.textContent = 'سيُفكّ ارتباط جهاز «' + (submission.full_name || '') + '» بسجله، فيمكن لهذا الجهاز التسجيل مرة أخرى. السجل نفسه يبقى كما هو.';
+    body.appendChild(p);
+    openModal({
+      title: 'السماح للجهاز بالتسجيل مجددًا؟',
+      body,
+      buttons: [
+        { label: 'إلغاء', className: 'btn--ghost', onClick: closeModal },
+        {
+          label: 'سماح',
+          className: 'btn--primary',
+          onClick: async (btn) => {
+            btn.disabled = true;
+            try {
+              await db.clearDevice(submission.id);
+              closeModal();
+              await loadAll();
+              toast('تم السماح للجهاز بالتسجيل مرة أخرى.');
+            } catch (error) {
+              toast('تعذّر التنفيذ.', true);
+              btn.disabled = false;
+            }
+          }
+        }
+      ]
+    });
+  }
+
+  function confirmBulkDelete() {
+    const ids = Array.from(state.selected);
+    if (!ids.length) return;
+    const body = document.createElement('div');
+    const p = document.createElement('p');
+    p.className = 'card-text';
+    p.style.marginTop = '0';
+    p.textContent = 'سيُحذف ' + toAr(ids.length) + ' سجلًا نهائيًا، ويمكن لأصحابها التسجيل مرة أخرى.';
+    body.appendChild(p);
+    openModal({
+      title: 'حذف السجلات المحددة؟',
+      body,
+      buttons: [
+        { label: 'إلغاء', className: 'btn--ghost', onClick: closeModal },
+        {
+          label: 'حذف نهائي',
+          className: 'btn--danger',
+          onClick: async (btn) => {
+            btn.disabled = true;
+            try {
+              await db.deleteMany(ids);
+              state.selected.clear();
+              closeModal();
+              await loadAll();
+              toast('تم حذف السجلات المحددة.');
+            } catch (error) {
+              toast('تعذّر الحذف.', true);
+              btn.disabled = false;
+            }
+          }
+        }
+      ]
+    });
+  }
+
+  function confirmReset() {
+    const body = document.createElement('div');
+    body.style.display = 'flex';
+    body.style.flexDirection = 'column';
+    body.style.gap = '12px';
+    const p = document.createElement('p');
+    p.className = 'card-text';
+    p.style.marginTop = '0';
+    p.textContent = 'سيُحذف كل ما في جدول الاستجابات (' + toAr(state.submissions.length) + ' سجلًا) نهائيًا ولا يمكن التراجع. صدّر نسخة Excel أولًا إن احتجت. للتأكيد اكتب كلمة: تصفير';
+    body.appendChild(p);
+    const input = makeInput('input', 'form-input', 'text');
+    input.placeholder = 'تصفير';
+    body.appendChild(input);
+    openModal({
+      title: 'تصفير جدول الاستجابات؟',
+      body,
+      buttons: [
+        { label: 'إلغاء', className: 'btn--ghost', onClick: closeModal },
+        {
+          label: 'تصفير الجدول',
+          className: 'btn--danger',
+          onClick: async (btn) => {
+            if (input.value.trim() !== 'تصفير') {
+              toast('اكتب كلمة «تصفير» للتأكيد.', true);
+              return;
+            }
+            btn.disabled = true;
+            try {
+              await db.resetAll();
+              state.selected.clear();
+              closeModal();
+              await loadAll();
+              toast('تم تصفير الجدول.');
+            } catch (error) {
+              toast('تعذّر التصفير.', true);
+              btn.disabled = false;
+            }
+          }
+        }
+      ]
+    });
+  }
+
   /* ------------------------------------------------------------
      تصدير Excel
      ------------------------------------------------------------ */
 
   function exportExcel() {
+    if (!state.submissions.length) {
+      toast('لا توجد بيانات لتصديرها بعد.', true);
+      return;
+    }
+    const cols = [
+      { key: '__date', label: 'تاريخ ووقت التسجيل' },
+      { key: '__name', label: 'الاسم الكامل' },
+      { key: '__phone', label: 'رقم الهاتف' }
+    ].concat(dynamicColumns().map((c) => ({ key: c.id, label: c.label })));
+
+    const body = document.createElement('div');
+    const list = document.createElement('div');
+    list.className = 'pick-list';
+    const boxes = [];
+    cols.forEach((c) => {
+      const row = document.createElement('label');
+      row.className = 'pick-item';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = true;
+      row.appendChild(cb);
+      row.appendChild(document.createTextNode(c.label));
+      list.appendChild(row);
+      boxes.push({ col: c, cb });
+    });
+    body.appendChild(list);
+
+    openModal({
+      title: 'اختر أعمدة ملف Excel',
+      sub: 'الملف: بيانات_عبدالله_خميس.xlsx',
+      body,
+      buttons: [
+        { label: 'إلغاء', className: 'btn--ghost', onClick: closeModal },
+        {
+          label: 'تصدير',
+          className: 'btn--primary',
+          onClick: () => {
+            const chosen = boxes.filter((b) => b.cb.checked).map((b) => b.col);
+            if (!chosen.length) {
+              toast('اختر عمودًا واحدًا على الأقل.', true);
+              return;
+            }
+            closeModal();
+            doExport(chosen);
+          }
+        }
+      ]
+    });
+  }
+
+  function doExport(chosen) {
     if (!window.XLSX) {
       toast('تعذّر تحميل مكتبة Excel. تحقّق من الاتصال بالإنترنت.', true);
       return;
     }
 
-    if (!state.submissions.length) {
-      toast('لا توجد بيانات لتصديرها بعد.', true);
-      return;
-    }
-
-    const cols = dynamicColumns();
-    const header = ['تاريخ ووقت التسجيل', 'الاسم الكامل', 'رقم الهاتف'].concat(cols.map((c) => c.label));
-
-    const rows = state.submissions.map((s) =>
-      [fmtDate(s.created_at), s.full_name || '', s.phone || ''].concat(cols.map((c) => answerValue(s, c.id)))
-    );
+    const header = chosen.map((c) => c.label);
+    const cellOf = (s, c) => {
+      if (c.key === '__date') return fmtDate(s.created_at);
+      if (c.key === '__name') return s.full_name || '';
+      if (c.key === '__phone') return s.phone || '';
+      return answerValue(s, c.key);
+    };
+    const rows = state.submissions.map((s) => chosen.map((c) => cellOf(s, c)));
+    const phoneCol = chosen.findIndex((c) => c.key === '__phone');
 
     const ws = XLSX.utils.aoa_to_sheet([header].concat(rows));
 
     // عمود الهاتف كنص للحفاظ على الصفر البادئ
-    for (let r = 1; r <= rows.length; r++) {
-      const addr = XLSX.utils.encode_cell({ c: 2, r });
-      const value = rows[r - 1][2];
+    for (let r = 1; phoneCol >= 0 && r <= rows.length; r++) {
+      const addr = XLSX.utils.encode_cell({ c: phoneCol, r });
+      const value = rows[r - 1][phoneCol];
       if (!value) continue;
       const cell = ws[addr];
       if (cell) {
@@ -1044,13 +1390,14 @@
   const TAB_META = {
     responses: { title: 'الاستجابات', sub: 'كل من أرسل بياناته عبر الاستمارة' },
     questions: { title: 'الأسئلة', sub: 'أضف وعدّل ورتّب أسئلة الاستمارة' },
-    settings: { title: 'الإعدادات', sub: 'حالة الاستمارة ونصوصها ورابط المشاركة' }
+    settings: { title: 'الإعدادات', sub: 'السعة والجدولة ومنع التكرار ونصوص الموقع' },
+    security: { title: 'المشرفون والأمان', sub: 'كلمة المرور وإدارة المشرفين' }
   };
 
   function switchTab(tab) {
     state.tab = tab;
 
-    ['responses', 'questions', 'settings'].forEach((name) => {
+    ['responses', 'questions', 'settings', 'security'].forEach((name) => {
       const panel = el('tab' + name.charAt(0).toUpperCase() + name.slice(1));
       if (panel) panel.classList.toggle('hidden', name !== tab);
     });
@@ -1062,6 +1409,49 @@
     el('tabTitle').textContent = TAB_META[tab].title;
     el('tabSub').textContent = TAB_META[tab].sub;
     el('btnExport').classList.toggle('hidden', tab !== 'responses');
+    if (tab === 'security') loadAdmins();
+  }
+
+  async function loadAdmins() {
+    const box = el('adminList');
+    try {
+      state.admins = (await db.listAdmins()) || [];
+    } catch (error) {
+      box.textContent = 'تعذّر تحميل المشرفين.';
+      return;
+    }
+    box.innerHTML = '';
+    const me = (el('userEmail').textContent || '').toLowerCase();
+    state.admins.forEach((a) => {
+      const row = document.createElement('div');
+      row.className = 'a-row';
+      const label = document.createElement('b');
+      label.textContent = a.email;
+      row.appendChild(label);
+      if (String(a.email).toLowerCase() === me) {
+        const chip = document.createElement('span');
+        chip.className = 'chip chip--gold';
+        chip.textContent = 'أنت';
+        row.appendChild(chip);
+      } else {
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'btn btn--danger btn--sm';
+        del.textContent = 'إزالة';
+        del.addEventListener('click', async () => {
+          if (!window.confirm('إزالة صلاحية ' + a.email + '؟')) return;
+          try {
+            await db.removeAdmin(a.email);
+            toast('تمت إزالة المشرف.');
+            loadAdmins();
+          } catch (error) {
+            toast('تعذّرت الإزالة.', true);
+          }
+        });
+        row.appendChild(del);
+      }
+      box.appendChild(row);
+    });
   }
 
   /* ------------------------------------------------------------
@@ -1156,18 +1546,98 @@
 
   el('btnSaveSettings').addEventListener('click', async (event) => {
     const btn = event.currentTarget;
+    const maxRaw = el('capMax').value.trim();
+    const max = maxRaw ? Math.floor(Number(maxRaw)) : null;
+    if (maxRaw && !(max > 0)) {
+      toast('الحد الأقصى لازم يكون رقمًا أكبر من صفر.', true);
+      return;
+    }
+    const openAt = fromLocalInput(el('openAt').value);
+    const closeAt = fromLocalInput(el('closeAt').value);
+    if (openAt && closeAt && new Date(closeAt) <= new Date(openAt)) {
+      toast('موعد الإغلاق لازم يكون بعد موعد الفتح.', true);
+      return;
+    }
+    const linkUrl = el('setLinkUrl').value.trim();
+    if (linkUrl && !/^https?:\/\//i.test(linkUrl)) {
+      toast('الرابط لازم يبدأ بـ https://', true);
+      return;
+    }
+
     btn.disabled = true;
     try {
       await db.saveSettings({
         is_open: el('toggleOpen').checked,
         form_title: el('setTitle').value.trim(),
         form_subtitle: el('setSubtitle').value.trim(),
-        closed_message: el('setClosed').value.trim()
+        closed_message: el('setClosed').value.trim(),
+        start_button_text: el('setStartBtn').value.trim() || 'ابدأ الآن',
+        thanks_message: el('setThanks').value.trim() || 'شكرًا لك، وصلت بياناتك وتم حفظها.',
+        footer_text: el('setFooter').value.trim(),
+        link_text: el('setLinkText').value.trim(),
+        link_url: linkUrl,
+        max_capacity: max,
+        open_at: openAt,
+        close_at: closeAt,
+        block_dup_phone: el('togDupPhone').checked,
+        block_dup_device: el('togDupDevice').checked,
+        phone_format: el('phoneFormat').value
       });
+
+      const nq = systemQuestion('full_name');
+      const pq = systemQuestion('phone');
+      const nl = el('setNameLabel').value.trim();
+      const pl = el('setPhoneLabel').value.trim();
+      if (nq && nl && nl !== nq.label) await db.updateQuestion(nq.id, { label: nl });
+      if (pq && pl && pl !== pq.label) await db.updateQuestion(pq.id, { label: pl });
+
       await loadAll();
       toast('تم حفظ الإعدادات.');
     } catch (error) {
       toast('تعذّر الحفظ: ' + ((error && error.message) || ''), true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  el('btnAddSubmission').addEventListener('click', () => openEditSubmission(null));
+  el('btnBulkDelete').addEventListener('click', confirmBulkDelete);
+  el('btnReset').addEventListener('click', confirmReset);
+
+  el('btnChangePw').addEventListener('click', async (event) => {
+    const a = el('pwNew').value;
+    const b = el('pwNew2').value;
+    if (a.length < 8) { toast('كلمة المرور ٨ أحرف على الأقل.', true); return; }
+    if (a !== b) { toast('كلمتا المرور غير متطابقتين.', true); return; }
+    const btn = event.currentTarget;
+    btn.disabled = true;
+    try {
+      await db.changePassword(a);
+      el('pwNew').value = '';
+      el('pwNew2').value = '';
+      toast('تم تغيير كلمة المرور.');
+    } catch (error) {
+      toast('تعذّر التغيير: ' + ((error && error.message) || ''), true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  el('btnAddAdmin').addEventListener('click', async (event) => {
+    const email = el('adminEmail').value.trim();
+    const pw = el('adminPw').value;
+    if (!email) { toast('اكتب بريد المشرف.', true); return; }
+    const btn = event.currentTarget;
+    btn.disabled = true;
+    try {
+      await db.addAdmin(email, pw);
+      el('adminEmail').value = '';
+      el('adminPw').value = '';
+      toast('تمت إضافة المشرف.');
+      loadAdmins();
+    } catch (error) {
+      const m = String((error && error.message) || '');
+      toast(/WEAK_PASSWORD/.test(m) ? 'كلمة مرور المشرف الجديد ٨ أحرف على الأقل.' : /BAD_EMAIL/.test(m) ? 'صيغة البريد غير صحيحة.' : 'تعذّرت الإضافة: ' + m, true);
     } finally {
       btn.disabled = false;
     }
