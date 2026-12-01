@@ -1520,3 +1520,38 @@ textarea.form-input { min-height: 88px; resize: vertical; line-height: 1.85; }
 .form-bar-actions .btn { flex: 0 0 auto; }
 .form-chip { max-width: 100%; }
 .chip-main { text-align: start; }
+
+
+/* ============ الصلاحيات (RBAC) ============ */
+.role-badge { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; margin: 8px 0; border: 1px solid rgba(212,175,55,.35); border-radius: 10px; background: rgba(212,175,55,.1); color: #F5F2EA; font-size: 12px; line-height: 1.5; }
+.role-badge b { color: var(--gold); font-size: 13px; }
+.role-badge span { opacity: .85; }
+body.no-view .view-only-hide,
+body.no-view #btnViewStats { display: none !important; }
+body.no-export #btnExport { display: none !important; }
+body.no-edit #btnAddSubmission,
+body.no-edit .row-actions .icon-btn:not(.is-danger) { display: none !important; }
+body.no-delete #btnReset,
+body.no-delete #btnBulkDelete,
+body.no-delete .row-actions .icon-btn.is-danger,
+body.no-delete .cell-check { display: none !important; }
+body.no-manage #btnAddQuestion { display: none !important; }
+body.not-super #btnNewForm,
+body.not-super #btnDeleteForm,
+body.not-super .only-super { display: none !important; }
+.admins-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.adm-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border: 1px solid var(--gold-line); border-radius: var(--r-md); background: #FFFDF8; }
+.adm-card.is-off { opacity: .65; background: #F4F1EA; }
+.adm-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 240px; }
+.adm-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.adm-top b { font-weight: 700; color: var(--ink); }
+.adm-mail { direction: ltr; unicode-bidi: plaintext; text-align: right; font-size: 13px; color: var(--ink-muted); overflow-wrap: anywhere; }
+.adm-perms { font-size: 12.5px; color: var(--emerald); }
+.adm-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.perm-box { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--gold-line); border-radius: var(--r-md); background: #FFFDF8; }
+.perm-title { font-weight: 700; font-size: 13px; color: var(--emerald); }
+.perm-row { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 14px; }
+.perm-row input { margin-top: 4px; accent-color: var(--emerald); width: 17px; height: 17px; flex: 0 0 auto; }
+.perm-row span { display: flex; flex-direction: column; }
+.perm-row small { color: var(--ink-muted); font-size: 12px; }
+.perm-forms { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-inline-start: 2px solid var(--gold-line); margin-inline-start: 6px; }
