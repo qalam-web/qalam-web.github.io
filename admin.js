@@ -30,8 +30,17 @@
   };
 
   /** سؤال «ملف»: يُحفظ كنص مع علامة __file__ في الخيارات */
+  const FILE_OPT_RE = /^__file__(?::(\d{1,3}))?(?::([a-z,]*))?$/;
+  const FILE_TYPE_LABELS = { img: 'صور', pdf: 'PDF', doc: 'مستندات Word', xls: 'جداول Excel', ppt: 'عروض PowerPoint' };
+  const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
   function isFileQ(q) {
-    return Boolean(q && Array.isArray(q.options) && q.options.length && /^__file__(:\d+)?$/.test(String(q.options[0])));
+    return Boolean(q && Array.isArray(q.options) && q.options.length && FILE_OPT_RE.test(String(q.options[0])));
+  }
+  function fileCfg(q) {
+    const m = String(((q && q.options) || [])[0] || '').match(FILE_OPT_RE);
+    const n = m && m[1] ? Number(m[1]) : 15;
+    const list = m && m[2] ? m[2].split(',').filter((k) => FILE_TYPE_LABELS[k]) : [];
+    return { maxMB: Math.min(15, Math.max(1, n || 15)), types: list.length ? list : DEFAULT_FILE_TYPES.slice() };
   }
 
   function qType(q) { return isFileQ(q) ? 'file' : (q.field_type || 'text'); }
@@ -1325,7 +1334,47 @@
     optionsWrap.appendChild(makeField('خيارات القائمة (خيار في كل سطر)', optionsArea));
     body.appendChild(optionsWrap);
 
-    const toggleOptions = () => optionsWrap.classList.toggle('hidden', typeSelect.value !== 'select');
+    const fileWrap = document.createElement('div');
+    fileWrap.className = 'file-settings';
+    fileWrap.style.display = 'flex';
+    fileWrap.style.flexDirection = 'column';
+    fileWrap.style.gap = '14px';
+    const fcfg = fileCfg(q);
+    const sizeInput = makeInput('input', 'form-input', 'number');
+    sizeInput.min = '1';
+    sizeInput.max = '15';
+    sizeInput.step = '1';
+    sizeInput.inputMode = 'numeric';
+    sizeInput.value = String(fcfg.maxMB);
+    fileWrap.appendChild(makeField('الحد الأقصى لحجم الملف (ميجابايت، من ١ إلى ١٥)', sizeInput));
+    const typesBox = document.createElement('div');
+    typesBox.style.display = 'flex';
+    typesBox.style.flexWrap = 'wrap';
+    typesBox.style.gap = '8px 16px';
+    const typeChecks = {};
+    Object.keys(FILE_TYPE_LABELS).forEach((k) => {
+      const lab = document.createElement('label');
+      lab.style.display = 'inline-flex';
+      lab.style.alignItems = 'center';
+      lab.style.gap = '6px';
+      lab.style.minHeight = '40px';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = fcfg.types.indexOf(k) !== -1;
+      typeChecks[k] = cb;
+      const sp = document.createElement('span');
+      sp.textContent = FILE_TYPE_LABELS[k];
+      lab.appendChild(cb);
+      lab.appendChild(sp);
+      typesBox.appendChild(lab);
+    });
+    fileWrap.appendChild(makeField('أنواع الملفات المسموحة', typesBox));
+    body.appendChild(fileWrap);
+
+    const toggleOptions = () => {
+      optionsWrap.classList.toggle('hidden', typeSelect.value !== 'select');
+      fileWrap.classList.toggle('hidden', typeSelect.value !== 'file');
+    };
     typeSelect.addEventListener('change', toggleOptions);
     toggleOptions();
 
@@ -1377,9 +1426,24 @@
             }
 
             const type = isSystem ? q.field_type : typeSelect.value;
+            let fileOpt = '__file__';
+            if (type === 'file') {
+              const mb = Math.floor(Number(sizeInput.value));
+              if (!(mb >= 1 && mb <= 15)) {
+                toast('حجم الملف يجب أن يكون بين ١ و١٥ ميجابايت.', true);
+                sizeInput.focus();
+                return;
+              }
+              const picked = Object.keys(typeChecks).filter((k) => typeChecks[k].checked);
+              if (!picked.length) {
+                toast('اختر نوعًا واحدًا على الأقل من الملفات المسموحة.', true);
+                return;
+              }
+              fileOpt = '__file__:' + mb + ':' + picked.join(',');
+            }
             const options = type === 'select'
               ? optionsArea.value.split('\n').map((s) => s.trim()).filter(Boolean)
-              : (type === 'file' ? ['__file__'] : []);
+              : (type === 'file' ? [fileOpt] : []);
 
             if (type === 'select' && !options.length) {
               toast('أضف خيارًا واحدًا على الأقل للقائمة.', true);
