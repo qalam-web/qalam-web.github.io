@@ -1888,3 +1888,5 @@ body.not-super .only-super { display: none !important; }
 .receipt-serial { font-size: 1.9rem; font-weight: 700; color: #B8891A; margin: 6px 0; direction: ltr; }
 .receipt-date { font-size: .8rem; color: #3F3F46; }
 .receipt-foot { font-size: .7rem; color: #71717A; margin-top: 8px; }
+#tabStats .panel-card { padding: 18px; }
+@media (max-width: 560px) { #tabStats .panel-card { padding: 12px; } }
