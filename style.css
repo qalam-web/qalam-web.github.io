@@ -1532,7 +1532,8 @@ body.no-view .view-only-hide,
 body.no-view #btnViewStats { display: none !important; }
 body.no-export #btnExport { display: none !important; }
 body.no-edit #btnAddSubmission,
-body.no-edit .row-actions .icon-btn:not(.is-danger) { display: none !important; }
+body.no-edit .row-actions .icon-btn[title="تعديل"],
+body.no-edit .row-actions .icon-btn[title^="السماح"] { display: none !important; }
 body.no-delete #btnReset,
 body.no-delete #btnBulkDelete,
 body.no-delete .row-actions .icon-btn.is-danger,
