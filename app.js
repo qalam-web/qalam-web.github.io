@@ -464,6 +464,15 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
 
     if (isFileQ(question)) return buildFileInput(question);
 
+    if (window.QT && QT.isCustom(question)) {
+      return QT.buildControl(question, {
+        id: 'f_' + question.id,
+        name: question.id,
+        describedBy: 'err_' + question.id,
+        value: state.answers.get(question.id) || ''
+      });
+    }
+
     if (type === 'textarea') {
       input = document.createElement('textarea');
       input.rows = 3;
@@ -667,6 +676,14 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
       return false;
     }
 
+    if (window.QT) {
+      const qtErr = QT.check(question, value);
+      if (qtErr) {
+        showFieldError(question, qtErr);
+        return false;
+      }
+    }
+
     return true;
   }
 
@@ -742,7 +759,8 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
     step.appendChild(field);
 
     const type = question.field_type || 'text';
-    if (type !== 'textarea' && type !== 'select' && !isFileQ(question)) {
+    const qk = window.QT ? QT.kind(question) : type;
+    if (['textarea', 'select', 'radio', 'checkbox', 'rating', 'scale', 'file'].indexOf(qk) === -1) {
       const hint = document.createElement('div');
       hint.className = 'enter-hint';
       const kbd = document.createElement('kbd');
@@ -795,7 +813,7 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
     if (!validate(question, value)) return;
 
     const type = question.field_type || 'text';
-    const clean = type === 'phone' ? normalizePhone(value) : value;
+    const clean = type === 'phone' ? normalizePhone(value) : (window.QT ? QT.normalize(question, value) : value);
     state.answers.set(question.id, clean);
 
     if (state.index < state.questions.length - 1) {
