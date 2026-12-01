@@ -2698,8 +2698,8 @@
 
   function exportExcel() {
     if (!can('export')) { toast('ليست لديك صلاحية تصدير البيانات.', true); return; }
-    if (!state.submissions.length) {
-      toast('لا توجد بيانات لتصديرها بعد.', true);
+    if (!filteredRows().length) {
+      toast(state.submissions.length ? 'لا توجد نتائج مطابقة للبحث لتصديرها.' : 'لا توجد بيانات لتصديرها بعد.', true);
       return;
     }
     const cols = [
@@ -2727,7 +2727,7 @@
 
     openModal({
       title: 'اختر أعمدة ملف Excel',
-      sub: 'الملف: ' + xlsxName(),
+      sub: 'الملف: ' + xlsxName() + (state.search.trim() ? ' — سيتم تصدير النتائج المفلترة فقط (' + toAr(filteredRows().length) + ')' : ''),
       body,
       buttons: [
         { label: 'إلغاء', className: 'btn--ghost', onClick: closeModal },
@@ -2761,7 +2761,7 @@
       if (c.key === '__phone') return s.phone || '';
       return answerText(s, c.key);
     };
-    const rows = state.submissions.map((s) => chosen.map((c) => cellOf(s, c)));
+    const rows = filteredRows().map((s) => chosen.map((c) => cellOf(s, c)));
     const phoneCol = chosen.findIndex((c) => c.key === '__phone');
 
     const ws = XLSX.utils.aoa_to_sheet([header].concat(rows));
