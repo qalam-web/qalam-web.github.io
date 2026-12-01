@@ -9,7 +9,7 @@ const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyQKkdZ-e6yX6u3
 
 /* الحد الأقصى الافتراضي لحجم الملف بالميجابايت */
 const DEFAULT_MAX_FILE_MB = 15;
-const HARD_MAX_FILE_MB = 15;
+const HARD_MAX_FILE_MB = 70;
 
 /* مفتاح التحقق مع سكربت الرفع (يرفض السكربت أي طلب بدونه) */
 const UPLOAD_TOKEN = '80e4fd9fcf4edc58e734f1328562e43467695cefb319ef70';
@@ -155,39 +155,119 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
     return toArabicDigits(Math.max(1, Math.round(bytes / 1024))) + ' ك.ب';
   }
 
-  function fileToBase64(file) {
+  /* ------------------------------------------------------------
+     رفع الملفات: مباشرة من المتصفح إلى Google Drive (جلسة رفع قابلة للاستئناف).
+     Apps Script لا يستقبل بايتات الملف أبدًا: يتحقق ويعطينا رابط جلسة الرفع، ثم يتحقق من الملف بعد الرفع.
+     ------------------------------------------------------------ */
+  const UPLOAD_CHUNK = 8 * 1048576; // مضاعف لـ 256 ك.ب كما يشترط Drive
+  const UPLOAD_ERRORS = {
+    'unauthorized': 'تعذّر التحقق من الطلب.',
+    'unknown form': 'الاستمارة غير معروفة.',
+    'unknown question': 'سؤال الملف غير معروف أو غير مفعّل.',
+    'file type not allowed': 'نوع الملف غير مسموح.',
+    'file too large': 'حجم الملف أكبر من الحد المسموح.',
+    'file content does not match type': 'محتوى الملف لا يطابق نوعه.',
+    'daily upload limit reached': 'تم الوصول للحد اليومي للرفع. حاول لاحقًا.',
+    'daily limit reached': 'تم الوصول للحد اليومي للرفع. حاول لاحقًا.',
+    'form storage limit reached': 'امتلأت مساحة الملفات المخصصة لهذه الاستمارة.',
+    'storage full': 'مساحة التخزين ممتلئة حاليًا.',
+    'verify failed': 'تعذّر التحقق من الملف بعد الرفع. حاول مرة أخرى.',
+    'no file data': 'الملف فارغ.'
+  };
+
+  async function uploadApi(payload) {
+    // عند الضغط الشديد يردّ Google بصفحة خطأ بدل JSON: نعيد المحاولة بتأخير عشوائي متزايد
+    const body = JSON.stringify(Object.assign({ token: UPLOAD_TOKEN }, payload));
+    let data = null;
+    for (let i = 0; i < 6; i++) {
+      try {
+        const res = await fetch(APPS_SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body });
+        data = await res.json();
+      } catch (e) { data = null; }
+      if (data) break;
+      await sleep(Math.round((700 * Math.pow(1.8, i)) * (0.5 + Math.random())));
+    }
+    if (!data || !data.ok) {
+      const code = data && data.error;
+      const err = new Error(UPLOAD_ERRORS[code] || 'فشل رفع الملف.');
+      err.fatal = Boolean(code && code !== 'upload failed');
+      throw err;
+    }
+    return data;
+  }
+
+  /** PUT واحد إلى جلسة Drive. الاستجابة 308 تعني: استلمت الجزء وأنتظر الباقي. */
+  function putRange(url, blob, start, end, total, onProgress) {
     return new Promise((resolve, reject) => {
-      const r = new FileReader();
-      r.onload = () => resolve(String(r.result).split(',')[1] || '');
-      r.onerror = () => reject(r.error || new Error('read failed'));
-      r.readAsDataURL(file);
+      const x = new XMLHttpRequest();
+      x.open('PUT', url);
+      x.timeout = 10 * 60 * 1000;
+      if (end > start) x.setRequestHeader('Content-Range', 'bytes ' + start + '-' + (end - 1) + '/' + total);
+      else x.setRequestHeader('Content-Range', 'bytes */' + total);
+      if (x.upload && onProgress) x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(start + e.loaded); };
+      x.onload = () => resolve({ status: x.status, text: x.responseText });
+      x.onerror = () => reject(new Error('network'));
+      x.ontimeout = () => reject(new Error('network'));
+      x.send(end > start ? blob.slice(start, end) : null);
     });
   }
 
-  /** رفع ملف إلى Google Drive عبر Apps Script */
+  async function putWithRetry(url, file, start, end, total, onProgress) {
+    let last = null;
+    for (let i = 0; i < 4; i++) {
+      try { return await putRange(url, file, start, end, total, onProgress); }
+      catch (e) { last = e; await sleep(800 * Math.pow(2, i)); }
+    }
+    throw last || new Error('network');
+  }
+
+  async function uploadOnce(file, formName, cfg) {
+    const started = await uploadApi({
+      action: 'start',
+      formName: formName || '',
+      questionId: cfg.questionId,
+      fileName: file.name,
+      mimeType: file.type || 'application/octet-stream',
+      size: file.size
+    });
+    const total = file.size;
+    const report = (n) => { if (cfg.onProgress) cfg.onProgress(Math.min(100, Math.floor((n / total) * 100))); };
+    let offset = 0;
+    let done = null;
+    while (offset < total) {
+      const end = Math.min(offset + UPLOAD_CHUNK, total);
+      const r = await putWithRetry(started.uploadUrl, file, offset, end, total, report);
+      if (r.status === 308) { offset = end; report(offset); continue; }
+      if (r.status === 200 || r.status === 201) {
+        try { done = JSON.parse(r.text); } catch (e) { done = null; }
+        offset = total;
+        break;
+      }
+      const err = new Error('فشل رفع الملف إلى التخزين (' + r.status + ').');
+      err.fatal = r.status >= 400 && r.status < 500;
+      throw err;
+    }
+    if (!done || !done.id) throw new Error('فشل رفع الملف.');
+    report(total);
+    const fin = await uploadApi({ action: 'finalize', formName: formName || '', questionId: cfg.questionId, fileId: done.id });
+    return { fileId: fin.fileId, url: fin.url, name: fin.name || file.name };
+  }
+
+  /** رفع ملف إلى Google Drive مباشرة من المتصفح (محاولة ثانية كاملة عند فشل الشبكة) */
   async function uploadToDrive(file, formName, cfg) {
     if (DEMO) {
       await sleep(600);
       return { fileId: 'DEMO_FILE_ID', url: 'https://drive.google.com/file/d/DEMO_FILE_ID/view', name: file.name };
     }
     if (!APPS_SCRIPT_URL) throw new Error('رفع الملفات غير مفعّل بعد.');
-    const base64 = await fileToBase64(file);
-    const res = await fetch(APPS_SCRIPT_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({
-        fileName: file.name,
-        mimeType: file.type || 'application/octet-stream',
-        formName: formName || '',
-        token: UPLOAD_TOKEN,
-        maxMB: cfg ? cfg.maxMB : DEFAULT_MAX_FILE_MB,
-        types: cfg ? cfg.types : DEFAULT_FILE_TYPES,
-        base64
-      })
-    });
-    const data = await res.json();
-    if (!data || !data.ok) throw new Error((data && data.error) || 'فشل رفع الملف.');
-    return { fileId: data.fileId, url: data.url, name: data.name || file.name };
+    cfg = cfg || {};
+    try {
+      return await uploadOnce(file, formName, cfg);
+    } catch (e) {
+      if (e && e.fatal) throw e;
+      await sleep(1500);
+      return await uploadOnce(file, formName, cfg);
+    }
   }
 
   /* ------------------------------------------------------------
@@ -1010,9 +1090,15 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
         const q = state.questions.find((x) => x.id === a.id);
         const f = isFileQ(q) ? state.files.get(q.id) : null;
         if (!f) { if (isFileQ(q)) a.value = ''; continue; }
-        el('btnNext').querySelector('span:last-child').textContent = 'جارٍ رفع الملف…';
+        const btnLabel = el('btnNext').querySelector('span:last-child');
+        btnLabel.textContent = 'جارٍ رفع الملف…';
         try {
-          const up = await uploadToDrive(f, state.settings.slug, { maxMB: fileMaxMB(q), types: fileTypes(q) });
+          const up = await uploadToDrive(f, state.settings.slug, {
+            maxMB: fileMaxMB(q),
+            types: fileTypes(q),
+            questionId: q.id,
+            onProgress: (pct) => { btnLabel.textContent = 'جارٍ رفع الملف… ' + toArabicDigits(pct) + '٪'; }
+          });
           a.value = up.url;
           a.file = { id: up.fileId, url: up.url, name: up.name, type: f.type || '' };
         } catch (upErr) {
