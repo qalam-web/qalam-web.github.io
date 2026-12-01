@@ -44,9 +44,44 @@
       .trim();
   }
 
+  /** صيغة الهاتف من إعدادات اللوحة: eg11 (الافتراضية) أو intl12 */
+  function phoneFormat() {
+    return state.settings && state.settings.phone_format === 'intl12' ? 'intl12' : 'eg11';
+  }
+
   function isValidPhone(phone) {
-    // ١٢ رقمًا إنجليزية بالضبط، ولا يبدأ بـ 01
-    return /^(?!01)[0-9]{12}$/.test(phone);
+    if (phoneFormat() === 'intl12') return /^(?!01)[0-9]{12}$/.test(phone);
+    // رقم مصري: ١١ رقمًا إنجليزية بالضبط ويبدأ بـ 01
+    return /^01[0-9]{9}$/.test(phone);
+  }
+
+  function phoneErrorText() {
+    return phoneFormat() === 'intl12'
+      ? 'رقم الهاتف لازم يكون ١٢ رقمًا بالأرقام الإنجليزية، ولا يبدأ بـ 01.'
+      : 'رقم الهاتف لازم يكون ١١ رقمًا بالأرقام الإنجليزية، ويبدأ بـ 01.';
+  }
+
+  function phonePlaceholder() {
+    return phoneFormat() === 'intl12' ? '123456789012' : '01012345678';
+  }
+
+  /** معرّف الجهاز (يُحفظ في المتصفح، منع التكرار هنا على أفضل جهد) */
+  function deviceId() {
+    const KEY = 'ak_device_id_v1';
+    let id = null;
+    try { id = localStorage.getItem(KEY); } catch (_) { /* ignore */ }
+    if (!id) {
+      const m = document.cookie.match(/(?:^|; )ak_device=([^;]+)/);
+      if (m) id = m[1];
+    }
+    if (!id) {
+      id = (window.crypto && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : 'd-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+    }
+    try { localStorage.setItem(KEY, id); } catch (_) { /* ignore */ }
+    document.cookie = 'ak_device=' + id + '; max-age=315360000; path=/; SameSite=Lax';
+    return id;
   }
 
   /** هل يحتوي النص على أرقام عربية (هندية)؟ */
@@ -85,7 +120,13 @@
     is_open: true,
     form_title: 'استمارة التسجيل',
     form_subtitle: 'سؤال واحد في كل خطوة، أقل من دقيقة. املأ بياناتك بدقة وسنتواصل معك.',
-    closed_message: 'نعتذر، استقبال البيانات متوقف مؤقتًا. يمكنك المحاولة لاحقًا.'
+    closed_message: 'نعتذر، استقبال البيانات متوقف مؤقتًا. يمكنك المحاولة لاحقًا.',
+    phone_format: 'eg11',
+    start_button_text: 'ابدأ الآن',
+    thanks_message: 'شكرًا لك، وصلت بياناتك وتم حفظها.',
+    footer_text: '',
+    link_text: '',
+    link_url: ''
   };
 
   const DEMO_QUESTIONS = [
@@ -107,6 +148,7 @@
         questions: DEMO_QUESTIONS.map((q) => Object.assign({}, q))
       };
     },
+    async status() { return { accepting: true, reason: 'open' }; },
     async submit(payload) {
       await sleep(750);
       if (demoRows.some((r) => r.phone === payload.phone)) return { duplicate: true };
@@ -135,11 +177,11 @@
       const c = client();
       const [settingsRes, questionsRes] = await Promise.all([
         c.from('form_settings')
-          .select('is_open,closed_message,form_title,form_subtitle')
+          .select('*')
           .eq('id', 1)
           .maybeSingle(),
         c.from('form_questions')
-          .select('id,field_key,label,field_type,is_required,position,options')
+          .select('id,field_key,label,field_type,is_required,position,options,hint')
           .eq('is_active', true)
           .order('position', { ascending: true })
       ]);
@@ -153,16 +195,27 @@
       };
     },
 
+    async status() {
+      const { data, error } = await client().rpc('form_status');
+      if (error) throw error;
+      return data || { accepting: true, reason: 'open' };
+    },
+
     async submit(payload) {
       const { error } = await client().from('submissions').insert({
         full_name: payload.full_name,
         phone: payload.phone,
-        answers: payload.answers
+        answers: payload.answers,
+        device_id: payload.device_id || null
       });
 
       if (!error) return { ok: true };
-      if (error.code === '23505') return { duplicate: true };
-      if (error.code === '42501' || /row-level security|violates row-level/i.test(error.message || '')) {
+      const msg = String(error.message || '');
+      if (/NAME_DUPLICATE|submissions_full_name_key/.test(msg)) return { duplicate: true, by: 'name' };
+      if (/DEVICE_DUPLICATE/.test(msg)) return { duplicate: true, by: 'device' };
+      if (/PHONE_DUPLICATE/.test(msg) || error.code === '23505') return { duplicate: true, by: 'phone' };
+      if (/PHONE_FORMAT/.test(msg)) return { badPhone: true };
+      if (error.code === '42501' || /row-level security|violates row-level/i.test(msg)) {
         return { closed: true };
       }
       throw error;
@@ -193,6 +246,44 @@
     if (subtitle) {
       el('welcomeText').textContent = subtitle;
     }
+
+    const startText = (state.settings.start_button_text || '').trim();
+    if (startText) el('btnStartLabel').textContent = startText;
+
+    const footerText = (state.settings.footer_text || '').trim();
+    if (footerText) el('footerText').textContent = footerText;
+
+    const linkUrl = (state.settings.link_url || '').trim();
+    const linkText = (state.settings.link_text || '').trim();
+    const linkEl = el('doneLink');
+    if (/^https?:\/\//i.test(linkUrl) && linkText) {
+      linkEl.href = linkUrl;
+      linkEl.querySelector('span').textContent = linkText;
+      linkEl.dataset.enabled = '1';
+    } else {
+      linkEl.dataset.enabled = '';
+    }
+  }
+
+  const REASON_TEXT = {
+    not_yet: 'الاستمارة لم تفتح بعد.',
+    ended: 'انتهى موعد استقبال البيانات.',
+    full: 'اكتمل العدد المطلوب، ولم يعد التسجيل متاحًا.'
+  };
+
+  function fmtWhen(iso) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return new Intl.DateTimeFormat('ar-EG', { dateStyle: 'full', timeStyle: 'short' }).format(d);
+  }
+
+  function showClosedFor(status) {
+    const reason = status && status.reason;
+    let text = REASON_TEXT[reason];
+    if (reason === 'not_yet' && status.open_at) text += ' موعد الفتح: ' + fmtWhen(status.open_at) + '.';
+    if (!text) text = (state.settings.closed_message || '').trim() || 'نعتذر، استقبال البيانات متوقف في الوقت الحالي.';
+    el('closedMessage').textContent = text;
+    showView('viewClosed');
   }
 
   function showClosed() {
@@ -255,7 +346,7 @@
         input.type = 'tel';
         input.inputMode = 'tel';
         input.autocomplete = 'tel';
-        input.placeholder = '123456789012';
+        input.placeholder = phonePlaceholder();
         input.classList.add('is-ltr');
         input.maxLength = 16;
         input.dir = 'ltr';
@@ -343,7 +434,7 @@
         return false;
       }
       if (!isValidPhone(normalizePhone(rawPhone))) {
-        showFieldError(question, 'رقم الهاتف لازم يكون ١٢ رقمًا بالأرقام الإنجليزية، ولا يبدأ بـ 01.');
+        showFieldError(question, phoneErrorText());
         return false;
       }
     }
@@ -411,6 +502,13 @@
     }
     label.appendChild(flag);
     step.appendChild(label);
+
+    if (question.hint && String(question.hint).trim()) {
+      const hintEl = document.createElement('p');
+      hintEl.className = 'step-hint';
+      hintEl.textContent = question.hint;
+      step.appendChild(hintEl);
+    }
 
     const field = document.createElement('div');
     field.className = 'field';
@@ -519,21 +617,40 @@
     setBusy(true);
 
     try {
-      const res = await api.submit({ full_name: fullName, phone, answers });
+      const res = await api.submit({ full_name: fullName, phone, answers, device_id: DEMO ? null : deviceId() });
 
       if (res.duplicate) {
-        writeLocal({ name: fullName, phone, at: Date.now(), duplicate: true });
-        showDone({ name: fullName }, true);
+        setBusy(false);
+        const key = res.by === 'name' ? 'full_name' : (res.by === 'phone' ? 'phone' : null);
+        if (key) {
+          const q = systemQuestion(key);
+          state.index = Math.max(0, state.questions.findIndex((x) => q && x.id === q.id));
+          renderStep(-1);
+          showFieldError(state.questions[state.index], key === 'phone'
+            ? 'هذا الرقم مسجّل لدينا بالفعل. لا يمكن التسجيل برقم مكرر.'
+            : 'هذا الاسم مسجّل لدينا بالفعل. لا يمكن التسجيل باسم مكرر.');
+        } else {
+          showDone({ name: fullName }, true);
+        }
+        return;
+      }
+
+      if (res.badPhone) {
+        setBusy(false);
+        state.index = Math.max(0, state.questions.findIndex((q) => q.id === (phoneQ && phoneQ.id)));
+        renderStep(-1);
+        showFieldError(state.questions[state.index], phoneErrorText());
         return;
       }
 
       if (res.closed) {
         setBusy(false);
-        showClosed();
+        let status = null;
+        try { status = await api.status(); } catch (_) { /* ignore */ }
+        showClosedFor(status);
         return;
       }
 
-      writeLocal({ name: fullName, phone, at: Date.now() });
       showDone({ name: fullName }, false);
     } catch (error) {
       console.error(error);
@@ -545,8 +662,10 @@
   function showDone(info, already) {
     el('doneTitle').textContent = already ? 'تم تسجيل بياناتك مسبقًا' : 'تم تسجيل بياناتك بنجاح';
     el('doneText').textContent = already
-      ? 'هذا الرقم مسجّل لدينا بالفعل، ولا حاجة لإرسال البيانات مرة أخرى.'
-      : 'شكرًا لك، وصلت بياناتك وتم حفظها.';
+      ? 'هذا الرقم أو هذا الجهاز مسجّل لدينا بالفعل، ولا حاجة لإرسال البيانات مرة أخرى.'
+      : ((state.settings.thanks_message || '').trim() || 'شكرًا لك، وصلت بياناتك وتم حفظها.');
+    const linkEl = el('doneLink');
+    linkEl.classList.toggle('hidden', already || !linkEl.dataset.enabled);
     el('donePill').textContent = (info && info.name) ? info.name : '';
 
     const foot = el('viewDone').querySelector('.card-foot');
@@ -597,14 +716,9 @@
 
       applyBranding();
 
-      if (state.settings.is_open === false) {
-        showClosed();
-        return;
-      }
-
-      const saved = readLocal();
-      if (saved && saved.phone) {
-        showDone({ name: saved.name || '' }, true);
+      const status = await api.status();
+      if (status && status.accepting === false) {
+        showClosedFor(status);
         return;
       }
 
