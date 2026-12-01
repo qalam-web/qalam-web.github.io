@@ -288,7 +288,37 @@ const DEFAULT_MAX_FILE_MB = 15;
      العرض
      ------------------------------------------------------------ */
 
-  const VIEWS = ['viewList', 'viewWelcome', 'viewLoading', 'viewClosed', 'viewDone', 'viewError', 'viewForm'];
+  const VIEWS = ['viewList', 'viewWelcome', 'viewLoading', 'viewClosed', 'viewDone', 'viewBlocked', 'viewError', 'viewForm'];
+
+  /** منع التكرار من نفس الجهاز: ak_submitted_<form.id> في localStorage وكوكي */
+  function submittedKey(id) { return 'ak_submitted_' + id; }
+
+  function hasSubmittedMark(id) {
+    const k = submittedKey(id);
+    try { if (localStorage.getItem(k)) return true; } catch (_) { /* ignore */ }
+    try { if (document.cookie.split('; ').some((c) => c.indexOf(k + '=') === 0)) return true; } catch (_) { /* ignore */ }
+    return false;
+  }
+
+  function markSubmitted(id) {
+    const k = submittedKey(id);
+    try { localStorage.setItem(k, 'true'); } catch (_) { /* ignore */ }
+    try { document.cookie = k + '=true; max-age=31536000; path=/; SameSite=Lax'; } catch (_) { /* ignore */ }
+  }
+
+  function showBlocked() {
+    const linkUrl = (state.settings.link_url || '').trim();
+    const linkText = (state.settings.link_text || '').trim();
+    const linkEl = el('blockedLink');
+    if (/^https?:\/\//i.test(linkUrl) && linkText) {
+      linkEl.href = linkUrl;
+      linkEl.querySelector('span').textContent = linkText;
+      linkEl.classList.remove('hidden');
+    } else {
+      linkEl.classList.add('hidden');
+    }
+    showView('viewBlocked');
+  }
 
   function showView(id) {
     VIEWS.forEach((v) => el(v).classList.toggle('hidden', v !== id));
@@ -779,6 +809,7 @@ const DEFAULT_MAX_FILE_MB = 15;
             ? 'هذا الرقم مسجّل لدينا بالفعل. لا يمكن التسجيل برقم مكرر.'
             : 'هذا الاسم مسجّل لدينا بالفعل. لا يمكن التسجيل باسم مكرر.');
         } else {
+          if (!DEMO) markSubmitted(state.settings.id);
           showDone({ name: fullName }, true);
         }
         return;
@@ -800,6 +831,7 @@ const DEFAULT_MAX_FILE_MB = 15;
         return;
       }
 
+      if (!DEMO) markSubmitted(state.settings.id);
       showDone({ name: fullName }, false);
     } catch (error) {
       console.error(error);
@@ -900,6 +932,11 @@ const DEFAULT_MAX_FILE_MB = 15;
         .sort((a, b) => (a.position || 0) - (b.position || 0));
 
       applyBranding();
+
+      if (!DEMO && state.settings.block_duplicate_device && hasSubmittedMark(state.settings.id)) {
+        showBlocked();
+        return;
+      }
 
       const status = await api.status();
       if (status && status.accepting === false) {
