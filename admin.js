@@ -29,6 +29,8 @@
     file: 'ملف (يُرفع إلى Google Drive)'
   };
 
+  if (window.QT) Object.assign(TYPE_LABELS, QT.LABELS);
+
   /** سؤال «ملف»: يُحفظ كنص مع علامة __file__ في الخيارات */
   const FILE_OPT_RE = /^__file__(?::(\d{1,3}))?(?::([a-z,]*))?$/;
   const FILE_TYPE_LABELS = { img: 'صور', pdf: 'PDF', doc: 'مستندات Word', xls: 'جداول Excel', ppt: 'عروض PowerPoint' };
