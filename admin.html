@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>لوحة التحكم — عبدالله خميس</title>
+  <meta name="theme-color" content="#18181B" />
+  <meta name="robots" content="noindex, nofollow" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Aref+Ruqaa:wght@400;700&family=Amiri:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Sans+Arabic:wght@200;300;400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['IBM Plex Sans Arabic', 'system-ui', 'sans-serif'] },
+          colors: { paper: '#FAF7F2', ink: '#18181B', gold: '#D4AF37', emerald: '#065F46' }
+        }
+      }
+    };
+  </script>
+
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body class="admin-body font-sans">
+
+  <div class="scene" aria-hidden="true"><div class="scene-grid"></div></div>
+
+  <div id="demoBanner" class="demo-banner hidden">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" /><path d="M12 8v5" stroke-linecap="round" /><circle cx="12" cy="16.2" r=".9" fill="currentColor" stroke="none" />
+    </svg>
+    <span>وضع المعاينة — بيانات وهمية، والتعديلات لا تُحفظ</span>
+  </div>
+
+  <!-- ============ الدخول ============ -->
+  <div id="viewLogin" class="auth-wrap hidden">
+    <div class="auth-card">
+      <div class="auth-head">
+        <p class="auth-sig">عبدالله خميس</p>
+        <h1 class="auth-title">لوحة التحكم</h1>
+        <p class="auth-sub">هذه المنطقة مخصّصة للمشرف فقط. سجّل الدخول للمتابعة.</p>
+      </div>
+
+      <form id="loginForm" class="auth-form" novalidate>
+        <div class="form-field">
+          <label class="form-label" for="loginEmail">البريد الإلكتروني</label>
+          <input class="form-input" id="loginEmail" type="email" dir="ltr" autocomplete="username" placeholder="admin@example.com" required />
+        </div>
+        <div class="form-field">
+          <label class="form-label" for="loginPass">كلمة المرور</label>
+          <input class="form-input" id="loginPass" type="password" dir="ltr" autocomplete="current-password" placeholder="••••••••" required />
+        </div>
+        <div id="loginError" class="auth-error hidden"></div>
+        <button class="btn btn--primary btn--block" id="loginBtn" type="submit">دخول</button>
+      </form>
+
+      <p class="auth-foot"><a href="./index.html">← العودة إلى الاستمارة</a></p>
+    </div>
+  </div>
+
+  <!-- ============ الإعداد الأولي ============ -->
+  <div id="viewSetup" class="auth-wrap hidden">
+    <div class="card setup-card">
+      <div class="badge-ico">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <circle cx="12" cy="12" r="3.2" />
+          <path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.4 1.4M16.6 16.6L18 18M18 6l-1.4 1.4M7.4 16.6L6 18" stroke-linecap="round" />
+        </svg>
+      </div>
+      <h2 class="card-title">ربط قاعدة البيانات أولًا</h2>
+      <p class="card-text">التطبيق جاهز، لكنه لم يُربط بمشروع Supabase بعد. الخطوات على الترتيب:</p>
+
+      <ol class="setup-steps">
+        <li><span class="setup-num">١</span><span>أنشئ مشروعًا جديدًا على <a href="https://supabase.com" target="_blank" rel="noopener">supabase.com</a>.</span></li>
+        <li><span class="setup-num">٢</span><span>افتح <b>SQL Editor</b> والصق محتوى الملف <span class="code-inline">supabase-schema.sql</span> ثم اضغط Run.</span></li>
+        <li><span class="setup-num">٣</span><span>من <b>Project Settings ← API</b> انسخ <span class="code-inline">Project URL</span> و <span class="code-inline">anon public key</span> وضعهما في ملف <span class="code-inline">config.js</span>.</span></li>
+        <li><span class="setup-num">٤</span><span>أنشئ مستخدم المشرف من <b>Authentication ← Users ← Add user</b>، ثم أضف بريده في جدول <span class="code-inline">admins</span>.</span></li>
+        <li><span class="setup-num">٥</span><span>أعد رفع الملفات إلى GitHub، وستعمل الصفحة مباشرة.</span></li>
+      </ol>
+
+      <p class="card-foot">الشرح الكامل بالخطوات في ملف README.md</p>
+      <a class="btn btn--ghost btn--sm" href="./index.html" style="margin-top:16px">← العودة إلى الاستمارة</a>
+    </div>
+  </div>
+
+  <!-- ============ اللوحة ============ -->
+  <div id="viewApp" class="shell hidden">
+
+    <aside class="rail">
+      <div class="rail-brand">
+        <span class="rail-brand-name">عبدالله خميس</span>
+        <span class="rail-brand-sub">لوحة التحكم</span>
+      </div>
+      <div class="rail-orn"></div>
+
+      <nav class="nav">
+        <button class="nav-btn is-active" data-tab="responses" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h10" stroke-linecap="round"/></svg>
+          الاستجابات
+          <span class="nav-badge" id="navCount">0</span>
+        </button>
+        <button class="nav-btn" data-tab="questions" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 9a3 3 0 116 0c0 2-3 2.5-3 4.5" stroke-linecap="round"/><circle cx="12" cy="18" r="1" fill="currentColor" stroke="none"/></svg>
+          الأسئلة
+        </button>
+        <button class="nav-btn" data-tab="settings" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.4 1.4M16.6 16.6L18 18M18 6l-1.4 1.4M7.4 16.6L6 18" stroke-linecap="round"/></svg>
+          الإعدادات
+        </button>
+      </nav>
+
+      <div class="rail-spacer"></div>
+
+      <div class="rail-foot">
+        <div class="user-chip"><span class="user-dot"></span><span id="userEmail">—</span></div>
+        <button class="btn btn--ghost btn--sm" id="btnLogout" type="button" style="color:#F5F2EA;border-color:rgba(212,175,55,.35)">تسجيل الخروج</button>
+      </div>
+    </aside>
+
+    <main class="admin-main">
+      <div class="admin-top">
+        <div>
+          <h1 class="admin-title" id="tabTitle">الاستجابات</h1>
+          <p class="admin-sub" id="tabSub">كل من أرسل بياناته عبر الاستمارة</p>
+        </div>
+        <div class="top-actions">
+          <a class="btn btn--outline btn--sm" href="./index.html" target="_blank" rel="noopener">عرض الاستمارة ↗</a>
+          <button class="btn btn--primary btn--sm" id="btnExport" type="button">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3.5v11m0 0l-4-4m4 4l4-4M4.5 18.5h15" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            تصدير إلى Excel (.xlsx)
+          </button>
+        </div>
+      </div>
+
+      <!-- الاستجابات -->
+      <section id="tabResponses" class="tab-panel">
+        <div class="stats">
+          <div class="stat-card">
+            <div class="stat-num" id="statTotal">٠</div>
+            <div class="stat-label">إجمالي المسجلين</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-num" id="statToday">٠</div>
+            <div class="stat-label">تسجيلات اليوم</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-num" id="statWeek">٠</div>
+            <div class="stat-label">آخر ٧ أيام</div>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div class="toolbar">
+            <div class="search-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4" stroke-linecap="round"/></svg>
+              <input id="searchInput" type="search" placeholder="ابحث بالاسم أو الرقم أو أي إجابة…" />
+            </div>
+            <button class="icon-btn" id="btnRefresh" type="button" title="تحديث">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20 11a8 8 0 10-2.3 6" stroke-linecap="round"/><path d="M20 5v6h-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+          <div class="table-wrap" id="tableWrap"></div>
+        </div>
+      </section>
+
+      <!-- الأسئلة -->
+      <section id="tabQuestions" class="tab-panel hidden">
+        <div class="panel-card">
+          <div class="toolbar">
+            <div style="flex:1;min-width:180px">
+              <div class="set-label">أسئلة الاستمارة</div>
+              <div class="set-hint">الترتيب هنا هو نفسه ترتيب ظهورها للزائر، والتعديلات تُطبّق فورًا.</div>
+            </div>
+            <button class="btn btn--primary btn--sm" id="btnAddQuestion" type="button">+ سؤال جديد</button>
+          </div>
+          <div class="q-list" id="questionList"></div>
+        </div>
+      </section>
+
+      <!-- الإعدادات -->
+      <section id="tabSettings" class="tab-panel hidden">
+        <div class="panel-card">
+          <div class="settings-grid">
+            <div class="set-row">
+              <div>
+                <div class="set-label">حالة الاستمارة</div>
+                <div class="set-hint" id="openStateHint">مفتوحة — يستقبل الزوار البيانات الآن.</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="toggleOpen" />
+                <span class="switch-track"></span>
+                <span class="switch-text" id="toggleOpenText">مفتوحة</span>
+              </label>
+            </div>
+
+            <div class="divider"></div>
+
+            <div class="form-field">
+              <label class="form-label" for="setTitle">عنوان الاستمارة</label>
+              <input class="form-input" id="setTitle" type="text" placeholder="استمارة التسجيل" />
+            </div>
+
+            <div class="form-field">
+              <label class="form-label" for="setSubtitle">وصف مختصر يظهر أعلى الاستمارة</label>
+              <input class="form-input" id="setSubtitle" type="text" placeholder="سؤال واحد في كل خطوة، أقل من دقيقة." />
+            </div>
+
+            <div class="form-field">
+              <label class="form-label" for="setClosed">رسالة الإغلاق التي تظهر للزائر</label>
+              <textarea class="form-input" id="setClosed" placeholder="نعتذر، استقبال البيانات متوقف مؤقتًا."></textarea>
+            </div>
+
+            <div>
+              <button class="btn btn--primary btn--sm" id="btnSaveSettings" type="button">حفظ الإعدادات</button>
+            </div>
+
+            <div class="divider"></div>
+
+            <div class="form-field">
+              <label class="form-label">رابط الاستمارة للمشاركة</label>
+              <div class="link-box">
+                <span id="shareLink">—</span>
+                <button class="icon-btn" id="btnCopyLink" type="button" title="نسخ الرابط">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 5.5A2.5 2.5 0 0012.5 3H6.5A2.5 2.5 0 004 5.5v6A2.5 2.5 0 006.5 14" stroke-linecap="round"/></svg>
+                </button>
+              </div>
+              <div class="set-hint">أرسل هذا الرابط لمن تريد جمع بياناتهم.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <div id="modalHost"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <script src="./config.js"></script>
+  <script src="./admin.js"></script>
+</body>
+</html>
