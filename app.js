@@ -45,9 +45,21 @@
   }
 
   function isValidPhone(phone) {
-    if (!/^\+?\d+$/.test(phone)) return false;
-    const digits = phone.replace(/\D/g, '');
-    return digits.length >= 8 && digits.length <= 15;
+    // ١٢ رقمًا إنجليزية بالضبط، ولا يبدأ بـ 01 (صيغة كود الدولة)
+    return /^(?!01)[0-9]{12}$/.test(phone);
+  }
+
+  /** هل يحتوي النص على أرقام عربية (هندية)؟ */
+  function hasArabicDigits(value) {
+    return /[\u0660-\u0669\u06F0-\u06F9]/.test(String(value || ''));
+  }
+
+  /** الاسم: حروف عربية فقط، وأربعة أجزاء (رباعي) */
+  const ARABIC_WORD = /^[\u0621-\u064A\u0671-\u06D3\u064B-\u0652]+$/;
+  function isValidFullName(value) {
+    const parts = String(value || '').trim().split(/\s+/).filter(Boolean);
+    if (parts.length !== 4) return false;
+    return parts.every((w) => ARABIC_WORD.test(w));
   }
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -243,9 +255,10 @@
         input.type = 'tel';
         input.inputMode = 'tel';
         input.autocomplete = 'tel';
-        input.placeholder = '01xxxxxxxxx';
+        input.placeholder = '201012345678';
         input.classList.add('is-ltr');
-        input.maxLength = 22;
+        input.maxLength = 16;
+        input.dir = 'ltr';
       } else if (type === 'number') {
         input.type = 'number';
         input.inputMode = 'decimal';
@@ -310,9 +323,27 @@
 
     if (!value) return true;
 
+    if (question.field_key === 'full_name') {
+      const rawName = String(value).trim();
+      const parts = rawName.split(/\s+/).filter(Boolean);
+      if (!parts.every((w) => ARABIC_WORD.test(w))) {
+        showFieldError(question, 'اكتب الاسم بالحروف العربية فقط، من غير أرقام أو حروف إنجليزية.');
+        return false;
+      }
+      if (parts.length !== 4) {
+        showFieldError(question, 'اكتب الاسم رباعيًا: أربعة أسماء (الاسم الأول، واسم الأب، والجد، والعائلة).');
+        return false;
+      }
+    }
+
     if (type === 'phone') {
-      if (!isValidPhone(normalizePhone(value))) {
-        showFieldError(question, 'رقم الهاتف غير صحيح — اكتب من ٨ إلى ١٥ رقمًا.');
+      const rawPhone = String(value).trim();
+      if (hasArabicDigits(rawPhone)) {
+        showFieldError(question, 'اكتب رقم الهاتف بالأرقام الإنجليزية فقط (0-9).');
+        return false;
+      }
+      if (!isValidPhone(normalizePhone(rawPhone))) {
+        showFieldError(question, 'رقم الهاتف لازم يكون ١٢ رقمًا باللغة الإنجليزية ويبدأ بكود الدولة (مثال: 201012345678)، ومن غير 01 في البداية.');
         return false;
       }
     }
