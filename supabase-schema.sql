@@ -57,7 +57,13 @@ create table if not exists public.submissions (
   phone      text not null,
   answers    jsonb not null default '[]'::jsonb,   -- [{ "id", "label", "value" }]
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  -- الاسم: حروف عربية فقط وأربعة أجزاء (رباعي)
+  constraint submissions_full_name_arabic_quad
+    check (full_name ~ '^[ء-ي]+([[:space:]]+[ء-ي]+){3}$'),
+  -- الهاتف: أرقام إنجليزية فقط و١٢ رقمًا بالضبط
+  constraint submissions_phone_12_digits
+    check (phone ~ '^[0-9]{12}$' and phone !~ '^01')
 );
 
 -- الطبقة الأولى لمنع التكرار: قيد فريد على رقم الهاتف
@@ -84,16 +90,14 @@ returns trigger
 language plpgsql
 as $$
 begin
+  -- إزالة المسافات والرموز فقط: الأرقام العربية مرفوضة بقيد الجدول
   new.phone := regexp_replace(
-    translate(
-      coalesce(new.phone, ''),
-      '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹',
-      '01234567890123456789'
-    ),
+    coalesce(new.phone, ''),
     '[[:space:]().-]',
     '',
     'g'
   );
+  new.full_name := btrim(regexp_replace(coalesce(new.full_name, ''), '[[:space:]]+', ' ', 'g'));
   return new;
 end;
 $$;
