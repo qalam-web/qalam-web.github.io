@@ -1,0 +1,618 @@
+/* ============================================================
+   استمارة التسجيل — منطق واجهة الزوار (index.html)
+   يعمل مع Supabase، وله وضع معاينة (?demo=1) بدون قاعدة بيانات.
+   ============================================================ */
+
+(() => {
+  'use strict';
+
+  /* ------------------------------------------------------------
+     الإعدادات العامة
+     ------------------------------------------------------------ */
+
+  const CFG = window.APP_CONFIG || {};
+  const params = new URLSearchParams(location.search);
+  const FORCE_DEMO = params.get('demo') === '1';
+  const CONFIGURED = Boolean(
+    CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY &&
+    !/YOUR|EXAMPLE|XXXX/i.test(String(CFG.SUPABASE_URL) + String(CFG.SUPABASE_ANON_KEY))
+  );
+  const DEMO = FORCE_DEMO || !CONFIGURED;
+  const STORE_KEY = 'ak_form_v1_submitted';
+
+  /* ------------------------------------------------------------
+     أدوات مساعدة
+     ------------------------------------------------------------ */
+
+  const AR = '٠١٢٣٤٥٦٧٨٩';
+  const FA = '۰۱۲۳۴۵۶۷۸۹';
+
+  function toLatinDigits(value) {
+    return String(value == null ? '' : value)
+      .replace(/[٠-٩]/g, (d) => String(AR.indexOf(d)))
+      .replace(/[۰-۹]/g, (d) => String(FA.indexOf(d)));
+  }
+
+  function toArabicDigits(value) {
+    return String(value == null ? '' : value).replace(/[0-9]/g, (d) => AR[Number(d)]);
+  }
+
+  /** توحيد رقم الهاتف: أرقام إنجليزية + إزالة المسافات والرموز */
+  function normalizePhone(raw) {
+    return toLatinDigits(raw)
+      .replace(/[\s\u00A0\u200e\u200f\-().]/g, '')
+      .trim();
+  }
+
+  function isValidPhone(phone) {
+    if (!/^\+?\d+$/.test(phone)) return false;
+    const digits = phone.replace(/\D/g, '');
+    return digits.length >= 8 && digits.length <= 15;
+  }
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const el = (id) => document.getElementById(id);
+
+  /* ------------------------------------------------------------
+     الحالة
+     ------------------------------------------------------------ */
+
+  const state = {
+    settings: {},
+    questions: [],
+    index: 0,
+    answers: new Map(),
+    submitting: false
+  };
+
+  /* ------------------------------------------------------------
+     بيانات وضع المعاينة
+     ------------------------------------------------------------ */
+
+  const DEMO_SETTINGS = {
+    is_open: true,
+    form_title: 'استمارة التسجيل',
+    form_subtitle: 'سؤال واحد في كل خطوة، أقل من دقيقة. املأ بياناتك بدقة وسنتواصل معك.',
+    closed_message: 'نعتذر، استقبال البيانات متوقف مؤقتًا. يمكنك المحاولة لاحقًا.'
+  };
+
+  const DEMO_QUESTIONS = [
+    { id: 'q-name', field_key: 'full_name', label: 'الاسم الكامل', field_type: 'text', is_required: true, position: 0, options: [] },
+    { id: 'q-phone', field_key: 'phone', label: 'رقم الهاتف', field_type: 'phone', is_required: true, position: 1, options: [] },
+    { id: 'q-year', field_key: null, label: 'الفرقة الدراسية', field_type: 'select', is_required: true, position: 2, options: ['الفرقة الأولى', 'الفرقة الثانية', 'الفرقة الثالثة', 'الفرقة الرابعة'] },
+    { id: 'q-dept', field_key: null, label: 'التخصص أو القسم', field_type: 'text', is_required: false, position: 3, options: [] },
+    { id: 'q-teams', field_key: null, label: 'هل لديك حساب على Teams؟', field_type: 'select', is_required: false, position: 4, options: ['نعم', 'لا'] },
+    { id: 'q-notes', field_key: null, label: 'ملاحظات إضافية', field_type: 'textarea', is_required: false, position: 5, options: [] }
+  ];
+
+  const demoRows = [];
+
+  const demoApi = {
+    async getForm() {
+      await sleep(400);
+      return {
+        settings: Object.assign({}, DEMO_SETTINGS),
+        questions: DEMO_QUESTIONS.map((q) => Object.assign({}, q))
+      };
+    },
+    async submit(payload) {
+      await sleep(750);
+      if (demoRows.some((r) => r.phone === payload.phone)) return { duplicate: true };
+      demoRows.push(payload);
+      return { ok: true };
+    }
+  };
+
+  /* ------------------------------------------------------------
+     طبقة Supabase
+     ------------------------------------------------------------ */
+
+  let sb = null;
+
+  function client() {
+    if (!sb) {
+      sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+      });
+    }
+    return sb;
+  }
+
+  const liveApi = {
+    async getForm() {
+      const c = client();
+      const [settingsRes, questionsRes] = await Promise.all([
+        c.from('form_settings')
+          .select('is_open,closed_message,form_title,form_subtitle')
+          .eq('id', 1)
+          .maybeSingle(),
+        c.from('form_questions')
+          .select('id,field_key,label,field_type,is_required,position,options')
+          .eq('is_active', true)
+          .order('position', { ascending: true })
+      ]);
+
+      if (settingsRes.error) throw settingsRes.error;
+      if (questionsRes.error) throw questionsRes.error;
+
+      return {
+        settings: settingsRes.data || {},
+        questions: questionsRes.data || []
+      };
+    },
+
+    async submit(payload) {
+      const { error } = await client().from('submissions').insert({
+        full_name: payload.full_name,
+        phone: payload.phone,
+        answers: payload.answers
+      });
+
+      if (!error) return { ok: true };
+      if (error.code === '23505') return { duplicate: true };
+      if (error.code === '42501' || /row-level security|violates row-level/i.test(error.message || '')) {
+        return { closed: true };
+      }
+      throw error;
+    }
+  };
+
+  const api = DEMO ? demoApi : liveApi;
+
+  /* ------------------------------------------------------------
+     العرض
+     ------------------------------------------------------------ */
+
+  const VIEWS = ['viewWelcome', 'viewLoading', 'viewClosed', 'viewDone', 'viewError', 'viewForm'];
+
+  function showView(id) {
+    VIEWS.forEach((v) => el(v).classList.toggle('hidden', v !== id));
+  }
+
+  function applyBranding() {
+    const title = (state.settings.form_title || CFG.SITE_TITLE || 'استمارة التسجيل').trim();
+    const subtitle = (state.settings.form_subtitle || '').trim();
+
+    document.title = 'عبدالله خميس — ' + title;
+    el('formTitle').textContent = title;
+    el('formSubtitle').textContent = subtitle;
+    el('welcomeTitle').textContent = title;
+
+    if (subtitle) {
+      el('welcomeText').textContent = subtitle;
+    }
+  }
+
+  function showClosed() {
+    el('closedMessage').textContent =
+      (state.settings.closed_message || '').trim() || 'نعتذر، استقبال البيانات متوقف في الوقت الحالي.';
+    showView('viewClosed');
+  }
+
+  function showError(message) {
+    el('errorText').textContent = message || 'حدث خطأ غير متوقع. حدّث الصفحة وحاول مرة أخرى.';
+    showView('viewError');
+  }
+
+  /* ------------------------------------------------------------
+     التخزين المحلي (منع التكرار من نفس الجهاز)
+     ------------------------------------------------------------ */
+
+  function readLocal() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function writeLocal(data) {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(data));
+    } catch (_) { /* التصفح الخاص قد يمنع التخزين */ }
+  }
+
+  /* ------------------------------------------------------------
+     بناء الحقول
+     ------------------------------------------------------------ */
+
+  function buildInput(question) {
+    const type = question.field_type || 'text';
+    let input;
+
+    if (type === 'textarea') {
+      input = document.createElement('textarea');
+      input.rows = 3;
+      input.placeholder = 'اكتب إجابتك هنا';
+    } else if (type === 'select') {
+      input = document.createElement('select');
+      const first = document.createElement('option');
+      first.value = '';
+      first.textContent = 'اختر من القائمة';
+      input.appendChild(first);
+      (question.options || []).forEach((opt) => {
+        const o = document.createElement('option');
+        o.value = opt;
+        o.textContent = opt;
+        input.appendChild(o);
+      });
+    } else {
+      input = document.createElement('input');
+      if (type === 'phone') {
+        input.type = 'tel';
+        input.inputMode = 'tel';
+        input.autocomplete = 'tel';
+        input.placeholder = '01xxxxxxxxx';
+        input.classList.add('is-ltr');
+        input.maxLength = 22;
+      } else if (type === 'number') {
+        input.type = 'number';
+        input.inputMode = 'decimal';
+        input.placeholder = 'اكتب رقمًا';
+        input.classList.add('is-ltr');
+      } else if (type === 'email') {
+        input.type = 'email';
+        input.autocomplete = 'email';
+        input.placeholder = 'name@example.com';
+        input.classList.add('is-ltr');
+      } else {
+        input.type = 'text';
+        input.autocomplete = 'off';
+        input.placeholder = 'اكتب إجابتك هنا';
+      }
+    }
+
+    input.className = (input.className ? input.className + ' ' : '') + 'field-input';
+    input.id = 'f_' + question.id;
+    input.name = question.id;
+    input.setAttribute('aria-describedby', 'err_' + question.id);
+    input.value = state.answers.get(question.id) || '';
+
+    return input;
+  }
+
+  function currentInput() {
+    return el('stepsHost').querySelector('.field-input');
+  }
+
+  function readCurrent(question) {
+    const input = currentInput();
+    if (!input) return '';
+    return String(input.value || '').trim();
+  }
+
+  function clearError() {
+    const field = el('stepsHost').querySelector('.field');
+    if (field) field.classList.remove('has-error');
+  }
+
+  function showFieldError(question, message) {
+    const field = el('stepsHost').querySelector('.field');
+    const err = el('err_' + question.id);
+    if (field) field.classList.add('has-error');
+    if (err) err.textContent = message;
+    const input = currentInput();
+    if (input) input.focus({ preventScroll: true });
+  }
+
+  /* ------------------------------------------------------------
+     التحقق
+     ------------------------------------------------------------ */
+
+  function validate(question, value) {
+    const type = question.field_type || 'text';
+
+    if (question.is_required && !value) {
+      showFieldError(question, 'هذا الحقل مطلوب، من فضلك اكتب إجابتك.');
+      return false;
+    }
+
+    if (!value) return true;
+
+    if (type === 'phone') {
+      if (!isValidPhone(normalizePhone(value))) {
+        showFieldError(question, 'رقم الهاتف غير صحيح — اكتب من ٨ إلى ١٥ رقمًا.');
+        return false;
+      }
+    }
+
+    if (type === 'number' && Number.isNaN(Number(toLatinDigits(value)))) {
+      showFieldError(question, 'من فضلك اكتب رقمًا صحيحًا.');
+      return false;
+    }
+
+    if (type === 'email' && !/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(value)) {
+      showFieldError(question, 'صيغة البريد الإلكتروني غير صحيحة.');
+      return false;
+    }
+
+    return true;
+  }
+
+  /* ------------------------------------------------------------
+     رسم الخطوة
+     ------------------------------------------------------------ */
+
+  function updateProgress() {
+    const total = state.questions.length;
+    const i = state.index;
+    const pct = Math.round(((i + 1) / total) * 100);
+
+    el('progressFill').style.width = pct + '%';
+    el('stepLabel').innerHTML = 'السؤال <b>' + toArabicDigits(i + 1) + '</b> من ' + toArabicDigits(total);
+    el('progressPct').textContent = toArabicDigits(pct) + '٪';
+
+    const dots = el('progressDots');
+    dots.innerHTML = '';
+    for (let d = 0; d < total; d++) {
+      const span = document.createElement('span');
+      if (d < i) span.className = 'is-done';
+      else if (d === i) span.className = 'is-active';
+      dots.appendChild(span);
+    }
+
+    el('btnPrev').style.visibility = i === 0 ? 'hidden' : 'visible';
+    el('btnNextLabel').textContent = i === total - 1 ? 'إرسال البيانات' : 'التالي';
+    el('formIntro').classList.toggle('is-hidden', i > 0);
+  }
+
+  function renderStep(direction) {
+    const question = state.questions[state.index];
+    const host = el('stepsHost');
+    host.innerHTML = '';
+
+    const step = document.createElement('div');
+    step.className = 'step' + (direction < 0 ? ' from-back' : '');
+
+    const label = document.createElement('label');
+    label.className = 'step-label';
+    label.htmlFor = 'f_' + question.id;
+    label.appendChild(document.createTextNode(question.label || 'سؤال'));
+
+    const flag = document.createElement('span');
+    if (question.is_required) {
+      flag.className = 'req';
+      flag.textContent = '*';
+    } else {
+      flag.className = 'opt';
+      flag.textContent = 'اختياري';
+    }
+    label.appendChild(flag);
+    step.appendChild(label);
+
+    const field = document.createElement('div');
+    field.className = 'field';
+
+    const input = buildInput(question);
+    field.appendChild(input);
+
+    const err = document.createElement('p');
+    err.className = 'field-error';
+    err.id = 'err_' + question.id;
+    field.appendChild(err);
+
+    step.appendChild(field);
+
+    const type = question.field_type || 'text';
+    if (type !== 'textarea' && type !== 'select') {
+      const hint = document.createElement('div');
+      hint.className = 'enter-hint';
+      const kbd = document.createElement('kbd');
+      kbd.textContent = 'Enter';
+      hint.appendChild(kbd);
+      hint.appendChild(document.createTextNode('للمتابعة'));
+      step.appendChild(hint);
+    }
+
+    host.appendChild(step);
+    updateProgress();
+
+    setTimeout(() => {
+      const first = currentInput();
+      if (first && window.innerWidth > 900) first.focus({ preventScroll: true });
+    }, 140);
+  }
+
+  /* ------------------------------------------------------------
+     التنقل والإرسال
+     ------------------------------------------------------------ */
+
+  function startForm() {
+    state.index = 0;
+    showView('viewForm');
+    renderStep(1);
+  }
+
+  function setBusy(busy) {
+    state.submitting = busy;
+    const btn = el('btnNext');
+    btn.disabled = busy;
+    el('btnPrev').disabled = busy;
+
+    if (busy) {
+      btn.innerHTML = '<span class="spin"></span><span>جارٍ الإرسال…</span>';
+    } else {
+      btn.innerHTML = '<span id="btnNextLabel">' + (state.index === state.questions.length - 1 ? 'إرسال البيانات' : 'التالي') + '</span>' +
+        '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M14 6l-6 6 6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      updateProgress();
+    }
+  }
+
+  async function goNext() {
+    if (state.submitting) return;
+
+    const question = state.questions[state.index];
+    const value = readCurrent(question);
+
+    if (!validate(question, value)) return;
+
+    const type = question.field_type || 'text';
+    const clean = type === 'phone' ? normalizePhone(value) : value;
+    state.answers.set(question.id, clean);
+
+    if (state.index < state.questions.length - 1) {
+      state.index += 1;
+      renderStep(1);
+    } else {
+      await submitAll();
+    }
+  }
+
+  function goPrev() {
+    if (state.submitting || state.index === 0) return;
+    const question = state.questions[state.index];
+    state.answers.set(question.id, readCurrent(question));
+    state.index -= 1;
+    renderStep(-1);
+  }
+
+  function systemQuestion(key) {
+    return state.questions.find((q) => q.field_key === key);
+  }
+
+  async function submitAll() {
+    if (state.submitting) return;
+
+    const nameQ = systemQuestion('full_name') || state.questions[0];
+    const phoneQ = systemQuestion('phone') || state.questions[1] || state.questions[0];
+
+    const fullName = String(state.answers.get(nameQ && nameQ.id) || '').trim();
+    const phone = normalizePhone(state.answers.get(phoneQ && phoneQ.id) || '');
+
+    const answers = state.questions
+      .filter((q) => q.id !== (nameQ && nameQ.id) && q.id !== (phoneQ && phoneQ.id))
+      .map((q) => ({ id: q.id, label: q.label || '', value: String(state.answers.get(q.id) || '') }))
+      .filter((a) => a.value !== '');
+
+    setBusy(true);
+
+    try {
+      const res = await api.submit({ full_name: fullName, phone, answers });
+
+      if (res.duplicate) {
+        writeLocal({ name: fullName, phone, at: Date.now(), duplicate: true });
+        showDone({ name: fullName }, true);
+        return;
+      }
+
+      if (res.closed) {
+        setBusy(false);
+        showClosed();
+        return;
+      }
+
+      writeLocal({ name: fullName, phone, at: Date.now() });
+      showDone({ name: fullName }, false);
+    } catch (error) {
+      console.error(error);
+      setBusy(false);
+      toast('تعذّر إرسال البيانات. تحقّق من الاتصال ثم حاول مرة أخرى.', true);
+    }
+  }
+
+  function showDone(info, already) {
+    el('doneTitle').textContent = already ? 'تم تسجيل بياناتك مسبقًا' : 'تم تسجيل بياناتك بنجاح';
+    el('doneText').textContent = already
+      ? 'هذا الرقم مسجّل لدينا بالفعل، ولا حاجة لإرسال البيانات مرة أخرى.'
+      : 'شكرًا لك، وصلت بياناتك وتم حفظها.';
+    el('donePill').textContent = (info && info.name) ? info.name : '';
+
+    const foot = el('viewDone').querySelector('.card-foot');
+    if (foot) {
+      foot.textContent = DEMO ? 'وضع المعاينة: لم تُحفظ البيانات فعليًا' : 'يمكنك إغلاق الصفحة الآن';
+    }
+
+    showView('viewDone');
+  }
+
+  /* ------------------------------------------------------------
+     تنبيه صغير
+     ------------------------------------------------------------ */
+
+  let toastTimer = null;
+
+  function toast(message, isError) {
+    const box = el('toast');
+    box.textContent = message;
+    box.classList.toggle('is-error', Boolean(isError));
+    box.classList.add('is-visible');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => box.classList.remove('is-visible'), 4200);
+  }
+
+  /* ------------------------------------------------------------
+     التشغيل
+     ------------------------------------------------------------ */
+
+  async function boot() {
+    if (DEMO) {
+      document.body.classList.add('has-banner');
+      el('demoBanner').classList.remove('hidden');
+      el('demoBannerText').textContent = FORCE_DEMO
+        ? 'وضع المعاينة — بيانات وهمية، ولن يُحفظ أي شيء'
+        : 'وضع المعاينة — لم تُربط قاعدة البيانات بعد، ولن يُحفظ أي شيء';
+    }
+
+    showView('viewLoading');
+
+    try {
+      const form = await api.getForm();
+
+      state.settings = form.settings || {};
+      state.questions = (form.questions || [])
+        .slice()
+        .sort((a, b) => (a.position || 0) - (b.position || 0));
+
+      applyBranding();
+
+      if (state.settings.is_open === false) {
+        showClosed();
+        return;
+      }
+
+      const saved = readLocal();
+      if (saved && saved.phone) {
+        showDone({ name: saved.name || '' }, true);
+        return;
+      }
+
+      if (!state.questions.length) {
+        showError('لم تُضف أي أسئلة إلى الاستمارة بعد.');
+        return;
+      }
+
+      const count = state.questions.length;
+      el('welcomeMetaCount').textContent = toArabicDigits(count) + (count === 1 ? ' سؤال' : ' أسئلة');
+
+      state.index = 0;
+      showView('viewWelcome');
+    } catch (error) {
+      console.error(error);
+      showError('تعذّر الاتصال بقاعدة البيانات. حدّث الصفحة وحاول مرة أخرى.');
+    }
+  }
+
+  /* ------------------------------------------------------------
+     الأحداث
+     ------------------------------------------------------------ */
+
+  el('btnNext').addEventListener('click', goNext);
+  el('btnPrev').addEventListener('click', goPrev);
+  el('btnRetry').addEventListener('click', boot);
+  el('btnStart').addEventListener('click', startForm);
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    if (el('viewForm').classList.contains('hidden')) return;
+    const target = event.target;
+    if (target && target.tagName === 'TEXTAREA') return;
+    event.preventDefault();
+    goNext();
+  });
+
+  el('stepsHost').addEventListener('input', clearError);
+  el('stepsHost').addEventListener('change', clearError);
+
+  boot();
+})();
