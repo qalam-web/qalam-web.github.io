@@ -1558,3 +1558,113 @@ body.not-super .only-super { display: none !important; }
 
 .admins-head .btn { flex: 0 0 auto; width: auto; }
 @media (max-width: 640px) { .adm-actions { width: 100%; } .adm-actions .btn { flex: 1 1 auto; } .perm-row { font-size: 13.5px; } }
+
+/* ============================================================
+   رفع الملفات (Google Drive) — منطقة السحب والإفلات
+   ============================================================ */
+.dropzone {
+  position: relative;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  text-align: center;
+  padding: 34px 20px;
+  margin-top: 10px;
+  background: #FCFAF6;
+  border: 2px dashed rgba(212, 175, 55, .55) !important;
+  border-radius: var(--r-lg) !important;
+  cursor: pointer;
+  transition: border-color .2s ease, background .2s ease, box-shadow .2s ease;
+}
+.dropzone:hover, .dropzone:focus-visible { border-color: var(--emerald) !important; background: var(--emerald-soft); outline: none; }
+.dropzone.is-drag { border-color: var(--emerald) !important; background: var(--emerald-soft); box-shadow: 0 0 0 4px rgba(6, 95, 70, .12); }
+.dropzone.has-file { border-style: solid !important; border-color: var(--emerald) !important; }
+.dropzone-native { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.dropzone-ico { width: 44px; height: 44px; color: var(--gold-deep); }
+.dropzone-ico svg { width: 100%; height: 100%; }
+.dropzone-title { font-size: 15px; font-weight: 600; color: var(--ink); }
+.dropzone-sub { font-size: 12px; color: var(--ink-muted); }
+.dropzone-file { margin-top: 6px; font-size: 13.5px; font-weight: 600; color: var(--emerald); word-break: break-all; }
+
+/* ============================================================
+   زر عرض الملف + اسم قابل للضغط
+   ============================================================ */
+.file-btn {
+  display: inline-block; white-space: nowrap;
+  padding: 5px 12px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; text-decoration: none;
+  color: var(--emerald); background: var(--emerald-soft); border: 1px solid rgba(6, 95, 70, .25);
+  transition: all .18s ease;
+}
+.file-btn:hover { background: var(--emerald); color: #fff; }
+.data-table td.is-link { cursor: pointer; color: var(--emerald); font-weight: 600; }
+.data-table td.is-link:hover { text-decoration: underline; text-decoration-color: var(--gold); text-underline-offset: 4px; }
+
+/* ============================================================
+   نافذة معاينة التسجيل
+   ============================================================ */
+.pv-card { max-width: 768px; padding: 0; display: flex; flex-direction: column; overflow: hidden; max-height: 92vh; }
+.pv-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 22px 24px 14px; border-bottom: 1px solid var(--gold-line); background: #FCFAF6; }
+.pv-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; font-size: 13px; color: var(--ink-muted); }
+.pv-phone { display: inline-flex; align-items: center; gap: 7px; font-family: inherit; font-size: 13.5px; font-weight: 600; color: var(--emerald); background: var(--emerald-soft); border: 1px solid rgba(6, 95, 70, .22); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+.pv-phone svg { width: 15px; height: 15px; }
+.pv-phone:hover { background: var(--emerald); color: #fff; }
+.pv-body { padding: 18px 24px; overflow-y: auto; flex: 1; min-height: 0; }
+.pv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; }
+.pv-item { padding-bottom: 12px; border-bottom: 1px solid rgba(24, 24, 27, .07); min-width: 0; }
+.pv-item.is-wide { grid-column: 1 / -1; }
+.pv-q { font-size: 12px; font-weight: 600; color: var(--ink-muted); margin-bottom: 4px; }
+.pv-a { font-size: 15px; color: var(--ink); line-height: 1.8; white-space: pre-wrap; word-break: break-word; }
+.pv-file-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.pv-file-name { font-size: 13px; font-weight: 600; color: var(--emerald); word-break: break-all; }
+.pv-file-tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.pv-img { display: block; width: 100%; max-height: 360px; object-fit: contain; background: #F4EEE3; border-radius: var(--r-md); border: 1px solid var(--gold-line); cursor: zoom-in; transition: max-height .25s ease; }
+.pv-img.is-zoom { max-height: none; cursor: zoom-out; }
+.pv-zoom-hint { font-size: 11px; color: var(--ink-muted); margin-top: 5px; }
+.pv-frame { width: 100%; height: 420px; border: 1px solid var(--gold-line); border-radius: var(--r-md); background: #fff; }
+.pv-fallback { padding: 22px; text-align: center; font-size: 13px; color: var(--ink-muted); background: #F4EEE3; border-radius: var(--r-md); }
+.pv-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px 24px; border-top: 1px solid var(--gold-line); background: #FCFAF6; }
+.pv-spacer { flex: 1; }
+.pv-pos { font-size: 12.5px; color: var(--ink-muted); font-weight: 600; }
+.pv-foot .btn:disabled { opacity: .4; cursor: not-allowed; }
+@media (max-width: 640px) {
+  .pv-grid { grid-template-columns: 1fr; }
+  .pv-head, .pv-body, .pv-foot { padding-inline: 16px; }
+  .pv-frame { height: 320px; }
+  .pv-foot .btn--primary { flex: 1 1 100%; order: 5; }
+  .pv-spacer { display: none; }
+}
+
+/* ============================================================
+   تحسينات سطح المكتب (1280px+)
+   ============================================================ */
+@media (min-width: 1280px) {
+  /* صفحة الزائر */
+  .page { padding: 36px 32px 30px; }
+  .topbar { max-width: 768px; }
+  .card { max-width: 768px; padding: 48px 48px 42px; }
+  .card--skeleton { max-width: 768px; }
+  .step-label { font-size: 28px; }
+  .step-hint { font-size: 14px; }
+  .field-input { font-size: 20px; }
+
+  /* لوحة التحكم */
+  .admin-main { max-width: 80rem; padding: 36px 44px 60px; margin-inline: auto; }
+  .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; }
+  .stat-card { padding: 22px 24px; }
+  .data-table thead th { padding: 14px 18px; }
+  .data-table tbody td { padding: 15px 18px; }
+  .toolbar { flex-wrap: nowrap; gap: 12px; padding: 16px 20px; }
+  .toolbar .search-box { min-width: 260px; }
+  .toolbar .btn { white-space: nowrap; flex: 0 0 auto; }
+  #tabSettings .settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 32px; padding: 28px; }
+  #tabSettings .settings-grid > .divider,
+  #tabSettings .settings-grid > .set-section,
+  #tabSettings .settings-grid > .set-row,
+  #tabSettings .settings-grid > .two-col,
+  #tabSettings .settings-grid > .set-hint { grid-column: 1 / -1; }
+  #tabSettings .settings-grid > div:has(#btnSaveSettings) {
+    grid-column: 1 / -1; position: sticky; bottom: 0; z-index: 5;
+    padding: 14px 0; background: linear-gradient(0deg, #fff 70%, rgba(255, 255, 255, 0));
+  }
+  .q-list { padding: 22px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .modal-card:not(.pv-card) { max-width: 620px; }
+}
