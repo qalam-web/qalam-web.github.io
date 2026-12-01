@@ -25,8 +25,25 @@
     phone: 'رقم هاتف',
     number: 'رقم',
     email: 'بريد إلكتروني',
-    select: 'قائمة اختيارات'
+    select: 'قائمة اختيارات',
+    file: 'ملف (يُرفع إلى Google Drive)'
   };
+
+  /** سؤال «ملف»: يُحفظ كنص مع علامة __file__ في الخيارات */
+  function isFileQ(q) {
+    return Boolean(q && Array.isArray(q.options) && q.options.length && /^__file__(:\d+)?$/.test(String(q.options[0])));
+  }
+
+  function qType(q) { return isFileQ(q) ? 'file' : (q.field_type || 'text'); }
+
+  /** معلومات الملف المرفوع في إجابة: { id, url, name, type } أو null */
+  function fileInfo(submission, questionId) {
+    const a = (submission.answers || []).find((x) => x.id === questionId);
+    if (!a) return null;
+    if (a.file && a.file.id) return a.file;
+    const m = String(a.value || '').match(/drive\.google\.com\/file\/d\/([\w-]+)/);
+    return m ? { id: m[1], url: a.value, name: '', type: '' } : null;
+  }
 
   const SYSTEM_KEYS = ['full_name', 'phone'];
 
@@ -167,7 +184,8 @@
     { id: 'q-year', field_key: null, label: 'الفرقة الدراسية', field_type: 'select', is_required: true, position: 2, options: ['الفرقة الأولى', 'الفرقة الثانية', 'الفرقة الثالثة', 'الفرقة الرابعة'] },
     { id: 'q-dept', field_key: null, label: 'التخصص أو القسم', field_type: 'text', is_required: false, position: 3, options: [] },
     { id: 'q-teams', field_key: null, label: 'هل لديك حساب على Teams؟', field_type: 'select', is_required: false, position: 4, options: ['نعم', 'لا'] },
-    { id: 'q-notes', field_key: null, label: 'ملاحظات إضافية', field_type: 'textarea', is_required: false, position: 5, options: [] }
+    { id: 'q-notes', field_key: null, label: 'ملاحظات إضافية', field_type: 'textarea', is_required: false, position: 5, options: [] },
+    { id: 'q-file', field_key: null, label: 'صورة أو ملف يخصك', field_type: 'text', is_required: false, position: 6, options: ['__file__'] }
   ];
 
   const daysAgo = (n) => {
@@ -185,7 +203,8 @@
         { id: 'q-year', label: 'الفرقة الدراسية', value: 'الفرقة الثانية' },
         { id: 'q-dept', label: 'التخصص أو القسم', value: 'قسم اللغة العربية' },
         { id: 'q-teams', label: 'هل لديك حساب على Teams؟', value: 'نعم' },
-        { id: 'q-notes', label: 'ملاحظات إضافية', value: 'أفضل التواصل مساءً' }
+        { id: 'q-notes', label: 'ملاحظات إضافية', value: 'أفضل التواصل مساءً' },
+        { id: 'q-file', label: 'صورة أو ملف يخصك', value: 'https://drive.google.com/file/d/DEMO_FILE_ID/view', file: { id: 'DEMO_FILE_ID', url: 'https://drive.google.com/file/d/DEMO_FILE_ID/view', name: 'شهادة.pdf', type: 'application/pdf' } }
       ] },
       { id: 's-2', full_name: 'يوسف عبد الرحمن', phone: '01198765432', created_at: daysAgo(0), answers: [
         { id: 'q-year', label: 'الفرقة الدراسية', value: 'الفرقة الثالثة' },
@@ -474,6 +493,11 @@
       const name = document.createElement('td');
       name.className = 'cell-name cell-clip';
       name.textContent = s.full_name || '—';
+      if (can('view')) {
+        name.classList.add('is-link');
+        name.title = 'معاينة التسجيل';
+        name.addEventListener('click', () => openPreview(s.id));
+      }
       tr.appendChild(name);
 
       const phone = document.createElement('td');
@@ -485,7 +509,17 @@
         const td = document.createElement('td');
         td.className = 'cell-clip';
         const value = answerValue(s, c.id);
-        if (value) td.textContent = value;
+        const fi = fileInfo(s, c.id);
+        if (fi) {
+          td.classList.remove('cell-clip');
+          const a = document.createElement('a');
+          a.className = 'file-btn';
+          a.href = fi.url || ('https://drive.google.com/file/d/' + fi.id + '/view');
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.textContent = 'عرض الملف';
+          td.appendChild(a);
+        } else if (value) td.textContent = value;
         else { td.textContent = '—'; td.classList.add('cell-empty'); }
         tr.appendChild(td);
       });
@@ -508,6 +542,16 @@
       del.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 7h14M9.5 7V5.5h5V7M7 7l.8 12h8.4L17 7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
       del.addEventListener('click', () => confirmDeleteSubmission(s));
 
+      if (can('view')) {
+        const eye = document.createElement('button');
+        eye.type = 'button';
+        eye.className = 'icon-btn';
+        eye.title = 'معاينة';
+        eye.setAttribute('aria-label', 'معاينة التسجيل');
+        eye.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.8"/></svg>';
+        eye.addEventListener('click', () => openPreview(s.id));
+        abox.appendChild(eye);
+      }
       abox.appendChild(edit);
       if (s.device_id) {
         const dev = document.createElement('button');
@@ -586,7 +630,7 @@
 
       const chipType = document.createElement('span');
       chipType.className = 'chip';
-      chipType.textContent = TYPE_LABELS[q.field_type] || q.field_type || 'نص';
+      chipType.textContent = TYPE_LABELS[qType(q)] || q.field_type || 'نص';
       meta.appendChild(chipType);
 
       if (isSystem) {
@@ -1023,6 +1067,223 @@
   }
 
   /* ------------------------------------------------------------
+     معاينة تسجيل واحد
+     ------------------------------------------------------------ */
+
+  function previewItems(sub) {
+    const items = [];
+    const seen = new Set();
+    state.questions
+      .filter((q) => SYSTEM_KEYS.indexOf(q.field_key) === -1)
+      .forEach((q) => { seen.add(q.id); items.push({ id: q.id, label: q.label || 'سؤال' }); });
+    (sub.answers || []).forEach((a) => {
+      if (!seen.has(a.id)) { seen.add(a.id); items.push({ id: a.id, label: (a.label || 'سؤال محذوف') + ' (محذوف)' }); }
+    });
+    return items;
+  }
+
+  function driveThumb(id) { return 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(id) + '&sz=w1000'; }
+  function driveView(id) { return 'https://drive.google.com/file/d/' + encodeURIComponent(id) + '/preview'; }
+  function driveDownload(id) { return 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(id); }
+
+  function pBtn(label, cls, onClick, href) {
+    const b = document.createElement(href ? 'a' : 'button');
+    if (href) { b.href = href; b.target = '_blank'; b.rel = 'noopener noreferrer'; } else { b.type = 'button'; }
+    b.className = 'btn btn--sm ' + cls;
+    b.textContent = label;
+    if (onClick) b.addEventListener('click', onClick);
+    return b;
+  }
+
+  function buildAttachment(fi) {
+    const box = document.createElement('div');
+    box.className = 'pv-file';
+    const isImg = /^image\//i.test(fi.type || '');
+    const bar = document.createElement('div');
+    bar.className = 'pv-file-bar';
+    const nm = document.createElement('span');
+    nm.className = 'pv-file-name';
+    nm.textContent = fi.name || 'مرفق';
+    bar.appendChild(nm);
+    const tools = document.createElement('div');
+    tools.className = 'pv-file-tools';
+    tools.appendChild(pBtn('فتح في تبويب جديد', 'btn--outline', null, fi.url || ('https://drive.google.com/file/d/' + fi.id + '/view')));
+    tools.appendChild(pBtn('تحميل', 'btn--outline', null, driveDownload(fi.id)));
+    bar.appendChild(tools);
+    box.appendChild(bar);
+
+    if (isImg) {
+      const img = document.createElement('img');
+      img.className = 'pv-img';
+      img.alt = fi.name || 'صورة مرفقة';
+      img.loading = 'lazy';
+      img.src = driveThumb(fi.id);
+      img.addEventListener('click', () => img.classList.toggle('is-zoom'));
+      img.addEventListener('error', () => {
+        img.replaceWith(Object.assign(document.createElement('div'), { className: 'pv-fallback', textContent: 'تعذّرت معاينة الصورة هنا. استخدم زر الفتح أو التحميل.' }));
+      });
+      const hint = document.createElement('div');
+      hint.className = 'pv-zoom-hint';
+      hint.textContent = 'اضغط على الصورة للتكبير';
+      box.appendChild(img);
+      box.appendChild(hint);
+    } else {
+      const fr = document.createElement('iframe');
+      fr.className = 'pv-frame';
+      fr.src = driveView(fi.id);
+      fr.loading = 'lazy';
+      fr.setAttribute('allow', 'autoplay');
+      fr.title = fi.name || 'معاينة الملف';
+      box.appendChild(fr);
+    }
+    return box;
+  }
+
+  function printSubmission(sub) {
+    const esc = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const rows = previewItems(sub).map((it) => {
+      const v = answerValue(sub, it.id);
+      if (!v) return '';
+      const fi = fileInfo(sub, it.id);
+      const val = fi
+        ? ((/^image\//i.test(fi.type || '') ? '<img src="' + esc(driveThumb(fi.id)) + '" alt="" />' : '') + '<a href="' + esc(fi.url || v) + '">' + esc(fi.name || fi.url || v) + '</a>')
+        : esc(v);
+      return '<div class="row"><div class="q">' + esc(it.label) + '</div><div class="a">' + val + '</div></div>';
+    }).join('');
+    const w = window.open('', '_blank');
+    if (!w) { toast('اسمح بالنوافذ المنبثقة ثم أعد المحاولة.', true); return; }
+    const f = curForm() || {};
+    w.document.write('<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>' + esc(sub.full_name) + '</title><style>' +
+      'body{font-family:"IBM Plex Sans Arabic",Tahoma,sans-serif;color:#18181B;margin:28px;background:#fff}' +
+      'h1{font-size:24px;margin:0 0 4px;color:#065F46}.meta{color:#71717A;font-size:13px;margin-bottom:18px;border-bottom:2px solid #D4AF37;padding-bottom:12px}' +
+      '.row{padding:10px 0;border-bottom:1px solid #eee;break-inside:avoid}.q{font-size:12px;color:#71717A;margin-bottom:3px}.a{font-size:15px;white-space:pre-wrap}' +
+      'img{display:block;max-width:100%;max-height:340px;margin:6px 0;border-radius:8px}a{color:#065F46}</style></head><body>' +
+      '<h1>' + esc(sub.full_name) + '</h1><div class="meta">' + esc(f.form_title || '') + ' · ' + esc(sub.phone) + ' · ' + esc(fmtDate(sub.created_at)) + '</div>' + rows +
+      '</body></html>');
+    w.document.close();
+    setTimeout(() => { try { w.focus(); w.print(); } catch (_) { /* ignore */ } }, 700);
+  }
+
+  function openPreview(subId) {
+    if (!can('view')) return;
+    const list = filteredRows();
+    let idx = list.findIndex((r) => r.id === subId);
+    if (idx < 0) return;
+
+    closeModal();
+    const wrap = document.createElement('div');
+    wrap.className = 'modal pv-modal';
+    const card = document.createElement('div');
+    card.className = 'modal-card pv-card';
+    wrap.appendChild(card);
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) closeModal(); });
+    el('modalHost').appendChild(wrap);
+
+    function render() {
+      const sub = list[idx];
+      card.innerHTML = '';
+
+      const head = document.createElement('div');
+      head.className = 'pv-head';
+      const who = document.createElement('div');
+      const h = document.createElement('h3');
+      h.className = 'modal-title';
+      h.textContent = sub.full_name || '—';
+      who.appendChild(h);
+      const meta = document.createElement('div');
+      meta.className = 'pv-meta';
+      const ph = document.createElement('button');
+      ph.type = 'button';
+      ph.className = 'pv-phone';
+      ph.title = 'نسخ الرقم';
+      ph.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6A1.5 1.5 0 0014 4.5H6A1.5 1.5 0 004.5 6v8A1.5 1.5 0 006 15.5h2.5" stroke-linecap="round"/></svg>';
+      const phTxt = document.createElement('span');
+      phTxt.dir = 'ltr';
+      phTxt.textContent = sub.phone || '—';
+      ph.appendChild(phTxt);
+      ph.addEventListener('click', () => copyText(sub.phone || '', 'تم نسخ رقم الهاتف.'));
+      const dt = document.createElement('span');
+      dt.className = 'pv-date';
+      dt.textContent = fmtDate(sub.created_at);
+      meta.appendChild(ph);
+      meta.appendChild(dt);
+      who.appendChild(meta);
+      const x = document.createElement('button');
+      x.type = 'button';
+      x.className = 'close-x';
+      x.setAttribute('aria-label', 'إغلاق');
+      x.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18" stroke-linecap="round"/></svg>';
+      x.addEventListener('click', closeModal);
+      head.appendChild(who);
+      head.appendChild(x);
+      card.appendChild(head);
+
+      const body = document.createElement('div');
+      body.className = 'pv-body';
+      const grid = document.createElement('div');
+      grid.className = 'pv-grid';
+      const atts = [];
+      previewItems(sub).forEach((it) => {
+        const v = answerValue(sub, it.id);
+        const fi = fileInfo(sub, it.id);
+        const cell = document.createElement('div');
+        cell.className = 'pv-item' + (fi ? ' is-wide' : '');
+        const q = document.createElement('div');
+        q.className = 'pv-q';
+        q.textContent = it.label;
+        const a = document.createElement('div');
+        a.className = 'pv-a';
+        if (fi) { a.appendChild(buildAttachment(fi)); }
+        else if (v) a.textContent = v;
+        else { a.textContent = '—'; a.classList.add('cell-empty'); }
+        cell.appendChild(q);
+        cell.appendChild(a);
+        grid.appendChild(cell);
+      });
+      if (!grid.children.length) {
+        const none = document.createElement('div');
+        none.className = 'set-hint';
+        none.textContent = 'لا توجد أسئلة إضافية لهذا التسجيل.';
+        grid.appendChild(none);
+      }
+      body.appendChild(grid);
+      card.appendChild(body);
+
+      const foot = document.createElement('div');
+      foot.className = 'pv-foot';
+      const prev = pBtn('السابق', 'btn--ghost', () => { idx -= 1; render(); });
+      const next = pBtn('التالي', 'btn--ghost', () => { idx += 1; render(); });
+      prev.disabled = idx <= 0;
+      next.disabled = idx >= list.length - 1;
+      const pos = document.createElement('span');
+      pos.className = 'pv-pos';
+      pos.textContent = toAr(idx + 1) + ' / ' + toAr(list.length);
+      const pr = pBtn('طباعة / حفظ PDF', 'btn--primary', () => printSubmission(sub));
+      foot.appendChild(prev);
+      foot.appendChild(pos);
+      foot.appendChild(next);
+      const sp = document.createElement('span');
+      sp.className = 'pv-spacer';
+      foot.appendChild(sp);
+      foot.appendChild(pr);
+      card.appendChild(foot);
+      body.scrollTop = 0;
+    }
+
+    render();
+  }
+
+  document.addEventListener('keydown', (e) => {
+    const m = document.querySelector('#modalHost .pv-modal');
+    if (!m) return;
+    if (e.key === 'Escape') { closeModal(); return; }
+    if (e.target && /^(INPUT|TEXTAREA|SELECT|IFRAME)$/.test(e.target.tagName)) return;
+    const btns = m.querySelectorAll('.pv-foot .btn');
+    if (e.key === 'ArrowRight' && btns[0] && !btns[0].disabled) btns[0].click();
+    if (e.key === 'ArrowLeft' && btns[1] && !btns[1].disabled) btns[1].click();
+  });
+
+  /* ------------------------------------------------------------
      إضافة وتعديل الأسئلة
      ------------------------------------------------------------ */
 
@@ -1053,7 +1314,7 @@
       opt.textContent = TYPE_LABELS[key];
       typeSelect.appendChild(opt);
     });
-    typeSelect.value = q.field_type || 'text';
+    typeSelect.value = qType(q);
     if (isSystem) typeSelect.disabled = true;
     body.appendChild(makeField(isSystem ? 'نوع الحقل (ثابت للأسئلة الأساسية)' : 'نوع الحقل', typeSelect));
 
@@ -1118,7 +1379,7 @@
             const type = isSystem ? q.field_type : typeSelect.value;
             const options = type === 'select'
               ? optionsArea.value.split('\n').map((s) => s.trim()).filter(Boolean)
-              : [];
+              : (type === 'file' ? ['__file__'] : []);
 
             if (type === 'select' && !options.length) {
               toast('أضف خيارًا واحدًا على الأقل للقائمة.', true);
@@ -1126,13 +1387,14 @@
             }
 
             btn.disabled = true;
+            const dbType = type === 'file' ? 'text' : type;
 
             try {
               if (isNew) {
                 const maxPos = state.questions.reduce((m, item) => Math.max(m, item.position || 0), -1);
                 await db.insertQuestion({
                   label,
-                  field_type: type,
+                  field_type: dbType,
                   options,
                   is_required: reqInput.checked,
                   hint: hintInput.value.trim(),
@@ -1141,7 +1403,7 @@
                   field_key: null
                 });
               } else {
-                await db.updateQuestion(q.id, { label, field_type: type, options, is_required: reqInput.checked, hint: hintInput.value.trim() });
+                await db.updateQuestion(q.id, { label, field_type: dbType, options, is_required: reqInput.checked, hint: hintInput.value.trim() });
               }
 
               closeModal();
@@ -1310,7 +1572,8 @@
               if (idx === -1) {
                 if (value) answers.push({ id: item.id, label: item.label, value });
               } else if (value) {
-                answers[idx] = { id: item.id, label: item.label, value };
+                const keep = answers[idx] && answers[idx].file && answers[idx].value === value ? { file: answers[idx].file } : {};
+                answers[idx] = Object.assign({ id: item.id, label: item.label, value }, keep);
               } else {
                 answers.splice(idx, 1);
               }
@@ -2180,6 +2443,7 @@
       document.body.classList.add('has-banner');
       el('demoBanner').classList.remove('hidden');
       el('userEmail').textContent = 'وضع المعاينة';
+      state.access = { is_super: true };
       showView('viewApp');
       await loadAll();
       return;
