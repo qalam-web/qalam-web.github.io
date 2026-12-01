@@ -1890,3 +1890,5 @@ body.not-super .only-super { display: none !important; }
 .receipt-foot { font-size: .7rem; color: #71717A; margin-top: 8px; }
 #tabStats .panel-card { padding: 18px; }
 @media (max-width: 560px) { #tabStats .panel-card { padding: 12px; } }
+.backup-card .admins-head { padding: 16px 18px; }
+.backup-card .admins-head { align-items: center; gap: 12px; flex-wrap: wrap; }
