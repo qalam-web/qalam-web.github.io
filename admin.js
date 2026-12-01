@@ -1585,6 +1585,16 @@
     return b;
   }
 
+  function privateFallback(fi, text) {
+    const d = document.createElement('div');
+    d.className = 'pv-fallback';
+    const t = document.createElement('div');
+    t.textContent = text;
+    d.appendChild(t);
+    d.appendChild(pBtn('فتح في Drive (يتطلب تسجيل الدخول)', 'btn--outline', null, fi.url || ('https://drive.google.com/file/d/' + fi.id + '/view')));
+    return d;
+  }
+
   function buildAttachment(fi) {
     const box = document.createElement('div');
     box.className = 'pv-file';
@@ -1610,7 +1620,7 @@
       img.src = driveThumb(fi.id);
       img.addEventListener('click', () => img.classList.toggle('is-zoom'));
       img.addEventListener('error', () => {
-        img.replaceWith(Object.assign(document.createElement('div'), { className: 'pv-fallback', textContent: 'تعذّرت معاينة الصورة هنا. استخدم زر الفتح أو التحميل.' }));
+        img.replaceWith(privateFallback(fi, 'الملف خاص في Google Drive، لذلك لا تظهر معاينته هنا إلا عند تسجيل الدخول بحساب المالك.'));
       });
       const hint = document.createElement('div');
       hint.className = 'pv-zoom-hint';
@@ -1625,6 +1635,7 @@
       fr.setAttribute('allow', 'autoplay');
       fr.title = fi.name || 'معاينة الملف';
       box.appendChild(fr);
+      box.appendChild(privateFallback(fi, 'إن لم تظهر المعاينة فالملف خاص في Google Drive ولا يُعرض إلا عند تسجيل الدخول بحساب المالك.'));
     }
     return box;
   }
