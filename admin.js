@@ -35,6 +35,7 @@
   const FILE_OPT_RE = /^__file__(?::(\d{1,3}))?(?::([a-z,]*))?$/;
   const FILE_TYPE_LABELS = { img: 'صور', pdf: 'PDF', doc: 'مستندات Word', xls: 'جداول Excel', ppt: 'عروض PowerPoint' };
   const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
+  const HARD_MAX_FILE_MB = 70;
   function isFileQ(q) {
     return Boolean(q && Array.isArray(q.options) && q.options.length && FILE_OPT_RE.test(String(q.options[0])));
   }
@@ -42,7 +43,7 @@
     const m = String(((q && q.options) || [])[0] || '').match(FILE_OPT_RE);
     const n = m && m[1] ? Number(m[1]) : 15;
     const list = m && m[2] ? m[2].split(',').filter((k) => FILE_TYPE_LABELS[k]) : [];
-    return { maxMB: Math.min(15, Math.max(1, n || 15)), types: list.length ? list : DEFAULT_FILE_TYPES.slice() };
+    return { maxMB: Math.min(HARD_MAX_FILE_MB, Math.max(1, n || 15)), types: list.length ? list : DEFAULT_FILE_TYPES.slice() };
   }
 
   function qType(q) { return window.QT ? QT.kind(q) : (isFileQ(q) ? 'file' : (q.field_type || 'text')); }
@@ -51,9 +52,15 @@
   function fileInfo(submission, questionId) {
     const a = (submission.answers || []).find((x) => x.id === questionId);
     if (!a) return null;
-    if (a.file && a.file.id) return a.file;
+    if (a.file && a.file.id) return DRIVE_ID_RE.test(String(a.file.id)) ? a.file : null;
     const m = String(a.value || '').match(/drive\.google\.com\/file\/d\/([\w-]+)/);
     return m ? { id: m[1], url: a.value, name: '', type: '' } : null;
+  }
+  /** رابط ملف Drive يُبنى من المعرّف فقط (لا نستخدم fi.url أبدًا لأنه نص قادم من الزائر) */
+  const DRIVE_ID_RE = /^[A-Za-z0-9_-]{6,120}$/;
+  function fileUrl(fi) {
+    const id = String((fi && fi.id) || '');
+    return DRIVE_ID_RE.test(id) ? 'https://drive.google.com/file/d/' + encodeURIComponent(id) + '/view' : '#';
   }
 
   const SYSTEM_KEYS = ['full_name', 'phone'];
@@ -570,7 +577,7 @@
           td.classList.remove('cell-clip');
           const a = document.createElement('a');
           a.className = 'file-btn';
-          a.href = fi.url || ('https://drive.google.com/file/d/' + fi.id + '/view');
+          a.href = fileUrl(fi);
           a.target = '_blank';
           a.rel = 'noopener noreferrer';
           a.textContent = 'عرض الملف';
@@ -1591,7 +1598,7 @@
     const t = document.createElement('div');
     t.textContent = text;
     d.appendChild(t);
-    d.appendChild(pBtn('فتح في Drive (يتطلب تسجيل الدخول)', 'btn--outline', null, fi.url || ('https://drive.google.com/file/d/' + fi.id + '/view')));
+    d.appendChild(pBtn('فتح في Drive (يتطلب تسجيل الدخول)', 'btn--outline', null, fileUrl(fi)));
     return d;
   }
 
@@ -1607,7 +1614,7 @@
     bar.appendChild(nm);
     const tools = document.createElement('div');
     tools.className = 'pv-file-tools';
-    tools.appendChild(pBtn('فتح في تبويب جديد', 'btn--outline', null, fi.url || ('https://drive.google.com/file/d/' + fi.id + '/view')));
+    tools.appendChild(pBtn('فتح في تبويب جديد', 'btn--outline', null, fileUrl(fi)));
     tools.appendChild(pBtn('تحميل', 'btn--outline', null, driveDownload(fi.id)));
     bar.appendChild(tools);
     box.appendChild(bar);
@@ -1647,7 +1654,7 @@
       if (!v) return '';
       const fi = fileInfo(sub, it.id);
       const val = fi
-        ? ((/^image\//i.test(fi.type || '') ? '<img src="' + esc(driveThumb(fi.id)) + '" alt="" />' : '') + '<a href="' + esc(fi.url || v) + '">' + esc(fi.name || fi.url || v) + '</a>')
+        ? ((/^image\//i.test(fi.type || '') ? '<img src="' + esc(driveThumb(fi.id)) + '" alt="" />' : '') + '<a href="' + esc(fileUrl(fi)) + '">' + esc(fi.name || 'ملف') + '</a>')
         : esc(answerText(sub, it.id));
       return '<div class="row"><div class="q">' + esc(it.label) + '</div><div class="a">' + val + '</div></div>';
     }).join('');
@@ -1976,11 +1983,11 @@
     const fcfg = fileCfg(q);
     const sizeInput = makeInput('input', 'form-input', 'number');
     sizeInput.min = '1';
-    sizeInput.max = '15';
+    sizeInput.max = '70';
     sizeInput.step = '1';
     sizeInput.inputMode = 'numeric';
     sizeInput.value = String(fcfg.maxMB);
-    fileWrap.appendChild(makeField('الحد الأقصى لحجم الملف (ميجابايت، من ١ إلى ١٥)', sizeInput));
+    fileWrap.appendChild(makeField('الحد الأقصى لحجم الملف (ميجابايت، من ١ إلى ٧٠)', sizeInput));
     const typesBox = document.createElement('div');
     typesBox.style.display = 'flex';
     typesBox.style.flexWrap = 'wrap';
@@ -2243,8 +2250,8 @@
             let fileOpt = '__file__';
             if (type === 'file') {
               const mb = Math.floor(Number(sizeInput.value));
-              if (!(mb >= 1 && mb <= 15)) {
-                toast('حجم الملف يجب أن يكون بين ١ و١٥ ميجابايت.', true);
+              if (!(mb >= 1 && mb <= 70)) {
+                toast('حجم الملف يجب أن يكون بين ١ و٧٠ ميجابايت.', true);
                 sizeInput.focus();
                 return;
               }
