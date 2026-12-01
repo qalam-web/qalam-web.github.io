@@ -303,7 +303,10 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
     },
 
     async submit(payload) {
+      // المعرّف يُنشأ هنا ليُشتق منه رقم البطاقة الثابت (أول ٨ أحرف من UUID التسجيل)
+      const subId = newUuid();
       const { error } = await client().from('submissions').insert({
+        id: subId,
         form_id: state.settings.id,
         full_name: payload.full_name,
         phone: payload.phone,
@@ -311,7 +314,7 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
         device_id: payload.device_id || null
       });
 
-      if (!error) return { ok: true };
+      if (!error) return { ok: true, id: subId };
       const msg = String(error.message || '');
       if (/NAME_DUPLICATE|submissions_full_name_key/.test(msg)) return { duplicate: true, by: 'name' };
       if (/DEVICE_DUPLICATE/.test(msg)) return { duplicate: true, by: 'device' };
@@ -386,6 +389,19 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
   }
 
   /* ---- بطاقة الإيصال ---- */
+  function newUuid() {
+    try { if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID(); } catch (_) { /* ignore */ }
+    const b = new Uint8Array(16);
+    (window.crypto || window.msCrypto).getRandomValues(b);
+    b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+    const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+  }
+  /** رقم البطاقة: أول ٨ أحرف من UUID التسجيل بأحرف كبيرة (ثابت لا يتغير) */
+  function receiptCode(r) {
+    if (r && r.id) return '#' + String(r.id).replace(/-/g, '').slice(0, 8).toUpperCase();
+    return '#' + String((r && r.serial) || 0).padStart(4, '0'); // تسجيلات قديمة بلا معرّف محفوظ
+  }
   function receiptKey(id) { return 'ak_receipt_' + id; }
   function readReceipt(id) { try { return JSON.parse(localStorage.getItem(receiptKey(id)) || 'null'); } catch (_) { return null; } }
   function saveReceipt(id, r) { try { localStorage.setItem(receiptKey(id), JSON.stringify(r)); } catch (_) { /* ignore */ } }
@@ -398,7 +414,7 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
     const formName = (state.settings.form_title || '').trim() || state.settings.slug || '';
     el('rcForm').textContent = formName;
     el('rcName').textContent = r.name || '';
-    el('rcSerial').textContent = '#' + String(r.serial || 0).padStart(4, '0');
+    el('rcSerial').textContent = receiptCode(r);
     el('rcDate').textContent = fmtReceiptDate(r.at);
     const host = el(viewId);
     const foot = host.querySelector('.card-foot');
@@ -428,10 +444,13 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
   async function prepareReceipt(info) {
     const id = state.settings.id;
     let r = null;
+    const local = readReceipt(id);
     const got = await api.receipt();
-    if (got && got.serial) r = { name: got.full_name || (info && info.name) || '', serial: got.serial, at: got.created_at };
+    const subId = (info && info.id) || (got && got.id) || (local && local.id) || null;
+    if (got && (got.serial || got.id)) r = { name: got.full_name || (info && info.name) || '', serial: got.serial, id: subId, at: got.created_at };
+    else if (info && info.id) r = { name: info.name || '', id: info.id, at: (local && local.at) || new Date().toISOString() };
     if (r) saveReceipt(id, r);
-    return r || readReceipt(id);
+    return r || local;
   }
 
   function clearSubmittedMark(id) {
@@ -1041,7 +1060,7 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
       }
 
       if (!DEMO) markSubmitted(state.settings.id);
-      showDone({ name: fullName }, false);
+      showDone({ name: fullName, id: res.id || null }, false);
     } catch (error) {
       console.error(error);
       setBusy(false);
