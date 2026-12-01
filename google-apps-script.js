@@ -14,11 +14,12 @@
  * Where files are saved: in the Google Drive of the account that owns the deployment (My Drive),
  * inside the folder ROOT_FOLDER_NAME, in one sub-folder per form slug (created automatically):
  *   My Drive / ROOT_FOLDER_NAME / <form-slug> / <file name>
- * The folders themselves are private (not shared). Sharing is applied per file in doPost:
- * every uploaded file is set to "Anyone with the link can view" (ANYONE_WITH_LINK, VIEW) so the
- * admin dashboard can preview and download it with the link stored in the submission.
- * Nobody can edit the files through that link. To make files private instead, remove the
- * file.setSharing(...) line (the dashboard previews would then work only for the Drive owner).
+ * The folders themselves are private (not shared). Uploaded files are private too: doPost does not
+ * share them, and sets them explicitly to private (DriveApp.Access.PRIVATE) so no link sharing applies.
+ * Only the Drive account that owns the deployment (and anyone the owner shares a file with directly)
+ * can open them. The admin dashboard therefore previews/downloads a file only when the viewer is
+ * signed in to Google as that owner; otherwise it shows an "open in Drive (sign in required)" button.
+ * To share files with other admins, share the Drive folder with them from Drive itself.
  *
  * Limits enforced here: max 15 MB per file, file type allowlist (extension + MIME + magic bytes),
  * 300 files and 1 GB per day.
@@ -143,7 +144,7 @@ function doPost(e) {
     const blob = Utilities.newBlob(bytes, safeMime, fileName);
     const folder = getOrCreateFolder_(getRoot_(), slug);
     const file = folder.createFile(blob);
-    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); // files stay private (no link sharing)
     return json_({ ok: true, fileId: file.getId(), url: 'https://drive.google.com/file/d/' + file.getId() + '/view', name: file.getName() });
   } catch (err) {
     return fail_('upload failed');
