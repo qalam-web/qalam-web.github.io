@@ -151,6 +151,14 @@
       must(await client().from('submissions').delete().eq('form_id', state.formId));
     },
     async clearDevice(id) {
+      const row = must(await client().from('submissions').select('form_id, device_id').eq('id', id).maybeSingle());
+      if (row && row.device_id) {
+        // سماح من الخادم: يتحقق منه الزائر عند فتح الصفحة فيمسح علامة المنع من جهازه
+        must(await client().from('device_allowances').upsert(
+          { form_id: row.form_id, device_id: row.device_id, created_at: new Date().toISOString() },
+          { onConflict: 'form_id,device_id' }
+        ));
+      }
       must(await client().from('submissions').update({ device_id: null }).eq('id', id));
     },
     async changePassword(pw) {
@@ -1707,7 +1715,7 @@
     const p = document.createElement('p');
     p.className = 'card-text';
     p.style.marginTop = '0';
-    p.textContent = 'سيُفكّ ارتباط جهاز «' + (submission.full_name || '') + '» بسجله، فيمكن لهذا الجهاز التسجيل مرة أخرى. السجل نفسه يبقى كما هو.';
+    p.textContent = 'سيُفكّ ارتباط جهاز «' + (submission.full_name || '') + '» بسجله، فيمكن لهذا الجهاز التسجيل مرة أخرى (يُرفع المنع من جهازه عند فتحه الصفحة التالية). السجل نفسه يبقى كما هو.';
     body.appendChild(p);
     openModal({
       title: 'السماح للجهاز بالتسجيل مجددًا؟',
