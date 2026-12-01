@@ -298,7 +298,6 @@
   function ctlRating(q, o) {
     var wrap = mk('div', 'field-input qt-ctl qt-rating');
     wrap.setAttribute('role', 'radiogroup');
-    wrap.setAttribute('dir', 'ltr');
     wrap.tabIndex = -1;
     var val = 0;
     var btns = [];
@@ -325,7 +324,7 @@
           if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
             e.preventDefault();
             e.stopPropagation();
-            var nn = Math.min(5, Math.max(1, n + (e.key === 'ArrowRight' ? 1 : -1)));
+            var nn = Math.min(5, Math.max(1, n + (e.key === 'ArrowLeft' ? 1 : -1)));
             val = nn; paint(); fire(wrap); btns[nn - 1].focus();
           }
         });
