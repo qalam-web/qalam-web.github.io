@@ -1488,3 +1488,31 @@ textarea.form-input { min-height: 88px; resize: vertical; line-height: 1.85; }
 .pick-list { display: flex; flex-direction: column; gap: 9px; max-height: 46vh; overflow: auto; }
 .pick-item { display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; }
 .pick-item input { width: 17px; height: 17px; accent-color: var(--emerald); }
+
+
+/* ---------- قائمة الفورمات (الصفحة الرئيسية) ---------- */
+.form-link-list { display: flex; flex-direction: column; gap: 12px; width: 100%; margin-top: 10px; }
+.form-link-card {
+  display: flex; flex-direction: column; gap: 4px; text-align: center; text-decoration: none;
+  padding: 16px 18px; border-radius: 16px; background: #FFFDF8;
+  border: 1px solid rgba(212, 175, 55, .55); color: #065F46;
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+.form-link-card b { font-size: 17px; }
+.form-link-card span { font-size: 13px; color: #18181B; opacity: .7; }
+.form-link-card:hover, .form-link-card:focus-visible { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(6, 95, 70, .15); }
+
+
+/* ---------- شريط الفورمات في لوحة التحكم ---------- */
+.form-bar { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; padding: 14px 16px;
+  border-radius: 16px; background: #FFFDF8; border: 1px solid rgba(212, 175, 55, .5); }
+.form-bar-label { font-size: 12px; font-weight: 600; color: #065F46; }
+.form-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.form-chip { display: inline-flex; align-items: stretch; border-radius: 999px; overflow: hidden;
+  border: 1px solid rgba(6, 95, 70, .35); background: #FAF7F2; }
+.form-chip.is-active { border-color: #065F46; box-shadow: 0 0 0 2px rgba(212, 175, 55, .55); }
+.form-chip.is-active .chip-main { background: #065F46; color: #FAF7F2; }
+.chip-main, .chip-copy { border: 0; background: transparent; font: inherit; font-size: 13px; cursor: pointer; padding: 8px 14px; color: #065F46; }
+.chip-copy { border-inline-start: 1px solid rgba(6, 95, 70, .25); color: #8a6d00; font-size: 12px; }
+.chip-copy:hover { background: rgba(212, 175, 55, .2); }
+.form-bar-actions { display: flex; flex-wrap: wrap; gap: 8px; }
