@@ -38,6 +38,7 @@
     search: '',
     selected: new Set(),
     admins: [],
+    access: null,
     forms: [],
     formId: null
   };
@@ -130,14 +131,22 @@
       const res = await client().auth.updateUser({ password: pw });
       if (res.error) throw res.error;
     },
+    async myAccess() {
+      const res = await client().rpc('admin_my_access');
+      if (res.error) throw res.error;
+      return res.data || null;
+    },
     async listAdmins() {
       return must(await client().rpc('admin_list_admins')) || [];
     },
-    async addAdmin(email, password) {
-      must(await client().rpc('admin_add_admin', { p_email: email, p_password: password || null }));
+    async addAdmin(name, email, password, perms) {
+      must(await client().rpc('admin_add_admin', { p_name: name, p_email: email, p_password: password, p_perms: perms }));
     },
-    async removeAdmin(email) {
-      must(await client().rpc('admin_remove_admin', { p_email: email }));
+    async updateAdmin(email, name, active, perms, newPassword) {
+      must(await client().rpc('admin_update_admin', { p_email: email, p_name: name, p_is_active: active, p_perms: perms, p_new_password: newPassword || null }));
+    },
+    async deleteAdmin(email) {
+      must(await client().rpc('admin_delete_admin', { p_email: email }));
     }
   };
 
@@ -248,9 +257,11 @@
     async resetAll() { demoStore.submissions = []; },
     async clearDevice(id) { const x = demoStore.submissions.find((r) => r.id === id); if (x) x.device_id = null; },
     async changePassword() {},
-    async listAdmins() { return [{ email: 'demo@example.com' }]; },
-    async addAdmin() {},
-    async removeAdmin() {}
+    async myAccess() { return { email: 'demo@example.com', full_name: 'معاينة', is_super: true, is_active: true, form_scope: 'all', form_ids: [], can_view_data: true, can_export_excel: true, can_edit_submissions: true, can_delete_submissions: true, can_manage_form: true }; },
+    async listAdmins() { return []; },
+    async addAdmin() { throw new Error('وضع المعاينة'); },
+    async updateAdmin() { throw new Error('وضع المعاينة'); },
+    async deleteAdmin() { throw new Error('وضع المعاينة'); }
   };
 
   const db = DEMO ? demoDb : liveDb;
@@ -730,7 +741,7 @@
   }
 
   async function loadForms() {
-    state.forms = (await db.listForms()) || [];
+    state.forms = ((await db.listForms()) || []).filter(formAllowed);
     let saved = null;
     try { saved = localStorage.getItem(FORM_KEY); } catch (_) { /* ignore */ }
     if (!state.forms.some((f) => f.id === state.formId)) {
@@ -751,6 +762,7 @@
       state.questions = (results[1] || []).slice().sort((a, b) => (a.position || 0) - (b.position || 0));
       state.submissions = results[2] || [];
       renderAll();
+      applyAccess();
     } catch (error) {
       console.error(error);
       toast('تعذّر تحميل البيانات: ' + (error.message || 'خطأ غير معروف'), true);
@@ -1483,6 +1495,7 @@
   }
 
   function exportExcel() {
+    if (!can('export')) { toast('ليست لديك صلاحية تصدير البيانات.', true); return; }
     if (!state.submissions.length) {
       toast('لا توجد بيانات لتصديرها بعد.', true);
       return;
@@ -1595,13 +1608,22 @@
     responses: { title: 'الاستجابات', sub: 'كل من أرسل بياناته عبر الاستمارة' },
     questions: { title: 'الأسئلة', sub: 'أضف وعدّل ورتّب أسئلة الاستمارة' },
     settings: { title: 'الإعدادات', sub: 'السعة والجدولة ومنع التكرار ونصوص الموقع' },
-    security: { title: 'المشرفون والأمان', sub: 'كلمة المرور وإدارة المشرفين' }
+    security: { title: 'الأمان وكلمة المرور', sub: 'تغيير كلمة مرور حسابك' },
+    admins: { title: 'المشرفون والصلاحيات', sub: 'إضافة المشرفين وتحديد ما يستطيع كل واحد فعله' }
   };
 
+  function tabAllowed(tab) {
+    if (tab === 'responses') return can('view');
+    if (tab === 'questions' || tab === 'settings') return can('manage');
+    if (tab === 'admins') return isSuper();
+    return true;
+  }
+
   function switchTab(tab) {
+    if (!tabAllowed(tab)) tab = ['responses', 'questions', 'settings', 'security'].find(tabAllowed) || 'security';
     state.tab = tab;
 
-    ['responses', 'questions', 'settings', 'security'].forEach((name) => {
+    ['responses', 'questions', 'settings', 'security', 'admins'].forEach((name) => {
       const panel = el('tab' + name.charAt(0).toUpperCase() + name.slice(1));
       if (panel) panel.classList.toggle('hidden', name !== tab);
     });
@@ -1612,12 +1634,84 @@
 
     el('tabTitle').textContent = TAB_META[tab].title;
     el('tabSub').textContent = TAB_META[tab].sub;
-    el('btnExport').classList.toggle('hidden', tab !== 'responses');
-    if (tab === 'security') loadAdmins();
+    el('btnExport').classList.toggle('hidden', tab !== 'responses' || !can('export'));
+    if (tab === 'admins') loadAdmins();
+  }
+
+  /* ------------------------------------------------------------
+     الصلاحيات (RBAC): الواجهة + قاعدة البيانات
+     ------------------------------------------------------------ */
+
+  const PERM_FIELDS = [
+    { key: 'can_view_data', perm: 'view', label: 'عرض بيانات المسجلين', hint: 'الجدول والإحصائيات فقط' },
+    { key: 'can_export_excel', perm: 'export', label: 'سحب وتصدير Excel', hint: 'بدونه يختفي زر التصدير' },
+    { key: 'can_edit_submissions', perm: 'edit', label: 'تعديل بيانات المسجلين', hint: 'إضافة مسجل يدويًا أو تعديله' },
+    { key: 'can_delete_submissions', perm: 'delete', label: 'حذف المسجلين', hint: 'حذف سجل أو تصفير الجدول' },
+    { key: 'can_manage_form', perm: 'manage', label: 'إدارة إعدادات الفورم والأسئلة', hint: 'فتح وإغلاق الفورم وتعديل الأسئلة والنصوص' }
+  ];
+
+  function isSuper() { return !!(state.access && state.access.is_super); }
+
+  function can(perm) {
+    const a = state.access;
+    if (!a) return false;
+    if (a.is_super) return true;
+    if (perm === 'view') return !!a.can_view_data;
+    if (perm === 'export') return !!(a.can_export_excel && a.can_view_data);
+    if (perm === 'edit') return !!(a.can_edit_submissions && a.can_view_data);
+    if (perm === 'delete') return !!(a.can_delete_submissions && a.can_view_data);
+    if (perm === 'manage') return !!a.can_manage_form;
+    return false;
+  }
+
+  function formAllowed(f) {
+    const a = state.access;
+    if (!a) return false;
+    if (a.is_super || a.form_scope !== 'selected') return true;
+    return (a.form_ids || []).indexOf(f.id) !== -1;
+  }
+
+  function applyAccess() {
+    const cls = document.body.classList;
+    cls.toggle('no-view', !can('view'));
+    cls.toggle('no-export', !can('export'));
+    cls.toggle('no-edit', !can('edit'));
+    cls.toggle('no-delete', !can('delete'));
+    cls.toggle('no-manage', !can('manage'));
+    cls.toggle('not-super', !isSuper());
+    const a = state.access || {};
+    const badge = el('roleBadge');
+    if (badge) {
+      badge.textContent = '';
+      const t = document.createElement('b');
+      t.textContent = a.is_super ? 'المدير العام' : 'مشرف';
+      badge.appendChild(t);
+      if (!a.is_super) {
+        const list = PERM_FIELDS.filter((p) => can(p.perm)).map((p) => p.label);
+        const s = document.createElement('span');
+        s.textContent = (list.length ? list.join(' · ') : 'بدون صلاحيات') + (a.form_scope === 'selected' ? ' · فورمات محددة' : ' · كل الفورمات');
+        badge.appendChild(s);
+      } else {
+        const s = document.createElement('span');
+        s.textContent = 'كل الصلاحيات';
+        badge.appendChild(s);
+      }
+    }
+    document.querySelectorAll('.nav-btn').forEach((btn) => {
+      btn.classList.toggle('hidden', !tabAllowed(btn.dataset.tab));
+    });
+    el('btnExport').classList.toggle('hidden', state.tab !== 'responses' || !can('export'));
+  }
+
+  function permSummary(a) {
+    if (a.is_super) return 'كل الصلاحيات';
+    const list = PERM_FIELDS.filter((p) => a[p.key]).map((p) => p.label);
+    return list.length ? list.join(' · ') : 'بدون صلاحيات';
   }
 
   async function loadAdmins() {
     const box = el('adminList');
+    if (!isSuper()) { box.textContent = ''; return; }
     try {
       state.admins = (await db.listAdmins()) || [];
     } catch (error) {
@@ -1625,36 +1719,240 @@
       return;
     }
     box.innerHTML = '';
-    const me = (el('userEmail').textContent || '').toLowerCase();
     state.admins.forEach((a) => {
       const row = document.createElement('div');
-      row.className = 'a-row';
-      const label = document.createElement('b');
-      label.textContent = a.email;
-      row.appendChild(label);
-      if (String(a.email).toLowerCase() === me) {
-        const chip = document.createElement('span');
-        chip.className = 'chip chip--gold';
-        chip.textContent = 'أنت';
-        row.appendChild(chip);
-      } else {
+      row.className = 'adm-card' + (a.is_active ? '' : ' is-off');
+
+      const info = document.createElement('div');
+      info.className = 'adm-info';
+      const top = document.createElement('div');
+      top.className = 'adm-top';
+      const name = document.createElement('b');
+      name.textContent = a.full_name || a.email;
+      top.appendChild(name);
+      const chip = document.createElement('span');
+      chip.className = 'chip ' + (a.is_super ? 'chip--gold' : '');
+      chip.textContent = a.is_super ? 'المدير العام' : (a.is_active ? 'نشط' : 'موقوف');
+      top.appendChild(chip);
+      const mail = document.createElement('div');
+      mail.className = 'adm-mail';
+      mail.textContent = a.email;
+      const perms = document.createElement('div');
+      perms.className = 'adm-perms';
+      perms.textContent = permSummary(a) + (a.is_super ? '' : (a.form_scope === 'selected' ? ' — فورمات محددة (' + toAr((a.form_ids || []).length) + ')' : ' — كل الفورمات'));
+      info.appendChild(top);
+      info.appendChild(mail);
+      info.appendChild(perms);
+      row.appendChild(info);
+
+      if (!a.is_super) {
+        const acts = document.createElement('div');
+        acts.className = 'adm-actions';
+        const edit = document.createElement('button');
+        edit.type = 'button';
+        edit.className = 'btn btn--outline btn--sm';
+        edit.textContent = 'تعديل الصلاحيات';
+        edit.addEventListener('click', () => openAdminModal(a));
+        const tog = document.createElement('button');
+        tog.type = 'button';
+        tog.className = 'btn btn--ghost btn--sm';
+        tog.textContent = a.is_active ? 'إيقاف' : 'تفعيل';
+        tog.addEventListener('click', async () => {
+          try {
+            await db.updateAdmin(a.email, a.full_name, !a.is_active, adminPerms(a), null);
+            toast(a.is_active ? 'تم إيقاف الحساب.' : 'تم تفعيل الحساب.');
+            loadAdmins();
+          } catch (error) { toast('تعذّر التنفيذ: ' + adminErr(error), true); }
+        });
         const del = document.createElement('button');
         del.type = 'button';
         del.className = 'btn btn--danger btn--sm';
-        del.textContent = 'إزالة';
-        del.addEventListener('click', async () => {
-          if (!window.confirm('إزالة صلاحية ' + a.email + '؟')) return;
-          try {
-            await db.removeAdmin(a.email);
-            toast('تمت إزالة المشرف.');
-            loadAdmins();
-          } catch (error) {
-            toast('تعذّرت الإزالة.', true);
-          }
-        });
-        row.appendChild(del);
+        del.textContent = 'حذف';
+        del.addEventListener('click', () => confirmDeleteAdmin(a));
+        acts.appendChild(edit);
+        acts.appendChild(tog);
+        acts.appendChild(del);
+        row.appendChild(acts);
       }
       box.appendChild(row);
+    });
+  }
+
+  function adminPerms(a) {
+    const p = { form_scope: a.form_scope || 'all', form_ids: a.form_ids || [] };
+    PERM_FIELDS.forEach((f) => { p[f.key] = !!a[f.key]; });
+    return p;
+  }
+
+  function adminErr(error) {
+    const m = String((error && error.message) || '');
+    if (/WEAK_PASSWORD/.test(m)) return 'كلمة المرور ٨ أحرف على الأقل.';
+    if (/BAD_EMAIL/.test(m)) return 'صيغة البريد غير صحيحة.';
+    if (/ADMIN_EXISTS/.test(m)) return 'هذا البريد مضاف كمشرف بالفعل.';
+    if (/NAME_REQUIRED/.test(m)) return 'اكتب اسم المشرف.';
+    if (/SUPER_ADMIN_PROTECTED/.test(m)) return 'المدير العام محمي ولا يمكن تعديله أو حذفه.';
+    if (/FORBIDDEN/.test(m)) return 'لا تملك صلاحية تنفيذ هذا الإجراء.';
+    return m || 'خطأ غير معروف';
+  }
+
+  function confirmDeleteAdmin(a) {
+    const body = document.createElement('p');
+    body.className = 'card-text';
+    body.textContent = 'سيُحذف حساب المشرف «' + (a.full_name || a.email) + '» نهائيًا ولن يستطيع الدخول. لا يتأثر أي من المسجلين.';
+    openModal({
+      title: 'حذف مشرف',
+      body,
+      buttons: [
+        { label: 'إلغاء', className: 'btn--ghost', onClick: closeModal },
+        {
+          label: 'حذف المشرف', className: 'btn--danger',
+          onClick: async (btn) => {
+            btn.disabled = true;
+            try { await db.deleteAdmin(a.email); closeModal(); toast('تم حذف المشرف.'); loadAdmins(); }
+            catch (error) { btn.disabled = false; toast('تعذّر الحذف: ' + adminErr(error), true); }
+          }
+        }
+      ]
+    });
+  }
+
+  function openAdminModal(existing) {
+    const isNew = !existing;
+    const a = existing || { full_name: '', email: '', is_active: true, form_scope: 'all', form_ids: [], can_view_data: true };
+
+    const body = document.createElement('div');
+    body.style.display = 'flex';
+    body.style.flexDirection = 'column';
+    body.style.gap = '14px';
+
+    const nameInput = makeInput('input', 'form-input', 'text');
+    nameInput.value = a.full_name || '';
+    nameInput.placeholder = 'اسم المشرف';
+    const emailInput = makeInput('input', 'form-input', 'email');
+    emailInput.dir = 'ltr';
+    emailInput.value = a.email || '';
+    emailInput.placeholder = 'name@example.com';
+    emailInput.autocomplete = 'off';
+    if (!isNew) emailInput.disabled = true;
+    const pwInput = makeInput('input', 'form-input', 'password');
+    pwInput.dir = 'ltr';
+    pwInput.autocomplete = 'new-password';
+    pwInput.placeholder = isNew ? '٨ أحرف على الأقل' : 'اتركها فارغة لعدم التغيير';
+
+    body.appendChild(makeField('الاسم', nameInput));
+    body.appendChild(makeField('البريد الإلكتروني', emailInput));
+    body.appendChild(makeField(isNew ? 'كلمة المرور' : 'كلمة مرور جديدة (اختياري)', pwInput));
+
+    // نطاق الفورمات
+    const scopeBox = document.createElement('div');
+    scopeBox.className = 'perm-box';
+    const scopeTitle = document.createElement('div');
+    scopeTitle.className = 'perm-title';
+    scopeTitle.textContent = 'نطاق الفورمات المسموحة';
+    scopeBox.appendChild(scopeTitle);
+
+    const mkRadio = (value, text) => {
+      const l = document.createElement('label');
+      l.className = 'perm-row';
+      const r = document.createElement('input');
+      r.type = 'radio'; r.name = 'admScope'; r.value = value;
+      r.checked = a.form_scope === value;
+      l.appendChild(r);
+      const s = document.createElement('span');
+      s.textContent = text;
+      l.appendChild(s);
+      scopeBox.appendChild(l);
+      return r;
+    };
+    const rAll = mkRadio('all', 'جميع الفورمات');
+    const rSel = mkRadio('selected', 'فورمات معينة فقط');
+    const formList = document.createElement('div');
+    formList.className = 'perm-forms';
+    const formChecks = [];
+    state.forms.forEach((f) => {
+      const l = document.createElement('label');
+      l.className = 'perm-row';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.value = f.id;
+      cb.checked = (a.form_ids || []).indexOf(f.id) !== -1;
+      formChecks.push(cb);
+      l.appendChild(cb);
+      const s = document.createElement('span');
+      s.textContent = f.form_title || f.slug;
+      l.appendChild(s);
+      formList.appendChild(l);
+    });
+    scopeBox.appendChild(formList);
+    const syncScope = () => formList.classList.toggle('hidden', !rSel.checked);
+    rAll.addEventListener('change', syncScope);
+    rSel.addEventListener('change', syncScope);
+    syncScope();
+    body.appendChild(scopeBox);
+
+    // مصفوفة الصلاحيات
+    const permBox = document.createElement('div');
+    permBox.className = 'perm-box';
+    const permTitle = document.createElement('div');
+    permTitle.className = 'perm-title';
+    permTitle.textContent = 'الصلاحيات';
+    permBox.appendChild(permTitle);
+    const permChecks = {};
+    PERM_FIELDS.forEach((f) => {
+      const l = document.createElement('label');
+      l.className = 'perm-row';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = !!a[f.key];
+      permChecks[f.key] = cb;
+      l.appendChild(cb);
+      const s = document.createElement('span');
+      const b = document.createElement('b');
+      b.textContent = f.label;
+      s.appendChild(b);
+      const hint = document.createElement('small');
+      hint.textContent = f.hint;
+      s.appendChild(hint);
+      l.appendChild(s);
+      permBox.appendChild(l);
+    });
+    const note = document.createElement('p');
+    note.className = 'set-hint';
+    note.textContent = 'التعديل والحذف والتصدير تحتاج «عرض البيانات» لتعمل. إنشاء فورم جديد أو حذف فورم متاح للمدير العام فقط.';
+    permBox.appendChild(note);
+    body.appendChild(permBox);
+
+    openModal({
+      title: isNew ? 'إضافة مشرف جديد' : 'تعديل صلاحيات المشرف',
+      sub: isNew ? 'يُنشأ حسابه فورًا ويستطيع الدخول بالبريد وكلمة المرور، ولا يتأثر دخولك.' : a.email,
+      body,
+      buttons: [
+        { label: 'إلغاء', className: 'btn--ghost', onClick: closeModal },
+        {
+          label: isNew ? 'إنشاء الحساب' : 'حفظ',
+          className: 'btn--primary',
+          onClick: async (btn) => {
+            const perms = { form_scope: rSel.checked ? 'selected' : 'all', form_ids: formChecks.filter((c) => c.checked).map((c) => c.value) };
+            PERM_FIELDS.forEach((f) => { perms[f.key] = permChecks[f.key].checked; });
+            const name = nameInput.value.trim();
+            if (!name) { toast('اكتب اسم المشرف.', true); return; }
+            if (isNew && !emailInput.value.trim()) { toast('اكتب بريد المشرف.', true); return; }
+            if (isNew && pwInput.value.length < 8) { toast('كلمة المرور ٨ أحرف على الأقل.', true); return; }
+            if (!isNew && pwInput.value && pwInput.value.length < 8) { toast('كلمة المرور ٨ أحرف على الأقل.', true); return; }
+            if (perms.form_scope === 'selected' && !perms.form_ids.length) { toast('اختر فورمًا واحدًا على الأقل أو اختر جميع الفورمات.', true); return; }
+            btn.disabled = true;
+            try {
+              if (isNew) await db.addAdmin(name, emailInput.value.trim(), pwInput.value, perms);
+              else await db.updateAdmin(a.email, name, a.is_active, perms, pwInput.value || null);
+              closeModal();
+              toast(isNew ? 'تمت إضافة المشرف.' : 'تم حفظ الصلاحيات.');
+              loadAdmins();
+            } catch (error) {
+              btn.disabled = false;
+              toast('تعذّر الحفظ: ' + adminErr(error), true);
+            }
+          }
+        }
+      ]
     });
   }
 
@@ -1682,22 +1980,24 @@
 
   async function enterApp(session) {
     try {
-      const allowed = await db.isAdmin();
-      if (!allowed) {
+      state.access = await db.myAccess();
+      if (!state.access || state.access.is_active === false) {
         await client().auth.signOut();
-        showLoginError('هذا الحساب لا يملك صلاحية الوصول إلى لوحة التحكم. أضف بريده إلى جدول admins.');
+        showLoginError('هذا الحساب لا يملك صلاحية الوصول إلى لوحة التحكم، أو تم إيقافه.');
         showView('viewLogin');
         return;
       }
     } catch (error) {
       console.error(error);
-      showLoginError('تعذّر التحقق من الصلاحيات. تأكد من تنفيذ ملف supabase-schema.sql بالكامل.');
+      showLoginError('تعذّر التحقق من الصلاحيات. تأكد من تنفيذ ملف supabase-rbac.sql.');
       showView('viewLogin');
       return;
     }
 
     el('userEmail').textContent = (session && session.user && session.user.email) || '—';
     showView('viewApp');
+    applyAccess();
+    switchTab(state.tab);
     await loadAll();
   }
 
@@ -1710,8 +2010,8 @@
   });
 
   el('btnExport').addEventListener('click', exportExcel);
-  el('btnNewForm').addEventListener('click', openNewFormModal);
-  el('btnDeleteForm').addEventListener('click', confirmDeleteForm);
+  el('btnNewForm').addEventListener('click', () => { if (isSuper()) openNewFormModal(); });
+  el('btnDeleteForm').addEventListener('click', () => { if (isSuper()) confirmDeleteForm(); });
 
   el('btnAddQuestion').addEventListener('click', () => openQuestionModal(null));
 
@@ -1829,25 +2129,7 @@
     }
   });
 
-  el('btnAddAdmin').addEventListener('click', async (event) => {
-    const email = el('adminEmail').value.trim();
-    const pw = el('adminPw').value;
-    if (!email) { toast('اكتب بريد المشرف.', true); return; }
-    const btn = event.currentTarget;
-    btn.disabled = true;
-    try {
-      await db.addAdmin(email, pw);
-      el('adminEmail').value = '';
-      el('adminPw').value = '';
-      toast('تمت إضافة المشرف.');
-      loadAdmins();
-    } catch (error) {
-      const m = String((error && error.message) || '');
-      toast(/WEAK_PASSWORD/.test(m) ? 'كلمة مرور المشرف الجديد ٨ أحرف على الأقل.' : /BAD_EMAIL/.test(m) ? 'صيغة البريد غير صحيحة.' : 'تعذّرت الإضافة: ' + m, true);
-    } finally {
-      btn.disabled = false;
-    }
-  });
+  el('btnAddAdmin').addEventListener('click', () => openAdminModal(null));
 
   el('loginForm').addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -1885,6 +2167,7 @@
       return;
     }
     await client().auth.signOut();
+    state.access = null;
     showView('viewLogin');
   });
 
