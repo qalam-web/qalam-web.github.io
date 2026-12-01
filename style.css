@@ -1555,3 +1555,6 @@ body.not-super .only-super { display: none !important; }
 .perm-row span { display: flex; flex-direction: column; }
 .perm-row small { color: var(--ink-muted); font-size: 12px; }
 .perm-forms { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-inline-start: 2px solid var(--gold-line); margin-inline-start: 6px; }
+
+.admins-head .btn { flex: 0 0 auto; width: auto; }
+@media (max-width: 640px) { .adm-actions { width: 100%; } .adm-actions .btn { flex: 1 1 auto; } .perm-row { font-size: 13.5px; } }
