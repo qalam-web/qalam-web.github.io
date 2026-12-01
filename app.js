@@ -9,6 +9,20 @@ const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyQKkdZ-e6yX6u3
 
 /* الحد الأقصى الافتراضي لحجم الملف بالميجابايت */
 const DEFAULT_MAX_FILE_MB = 15;
+const HARD_MAX_FILE_MB = 15;
+
+/* مفتاح التحقق مع سكربت الرفع (يرفض السكربت أي طلب بدونه) */
+const UPLOAD_TOKEN = '80e4fd9fcf4edc58e734f1328562e43467695cefb319ef70';
+
+/* أنواع الملفات المسموحة: المفتاح ← الامتدادات */
+const FILE_TYPES = {
+  img:   { label: 'صور',                ext: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif'] },
+  pdf:   { label: 'PDF',                ext: ['pdf'] },
+  doc:   { label: 'مستندات Word',       ext: ['doc', 'docx', 'odt', 'rtf'] },
+  xls:   { label: 'جداول Excel',        ext: ['xls', 'xlsx', 'csv'] },
+  ppt:   { label: 'عروض PowerPoint',    ext: ['ppt', 'pptx'] }
+};
+const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
 
 (() => {
   'use strict';
@@ -109,14 +123,31 @@ const DEFAULT_MAX_FILE_MB = 15;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const el = (id) => document.getElementById(id);
 
-  /** سؤال من نوع «ملف»: يُحفظ كنص مع علامة __file__ في الخيارات */
+  /** سؤال من نوع «ملف»: يُحفظ كنص في الخيارات: __file__[:الحجم[:الأنواع]] مثل __file__:10:img,pdf */
+  const FILE_OPT_RE = /^__file__(?::(\d{1,3}))?(?::([a-z,]*))?$/;
   function isFileQ(q) {
-    return Boolean(q && Array.isArray(q.options) && q.options.length && /^__file__(:\d+)?$/.test(String(q.options[0])));
+    return Boolean(q && Array.isArray(q.options) && q.options.length && FILE_OPT_RE.test(String(q.options[0])));
   }
 
   function fileMaxMB(q) {
-    const m = String((q.options || [])[0] || '').match(/^__file__:(\d+)$/);
-    return m ? Number(m[1]) : DEFAULT_MAX_FILE_MB;
+    const m = String((q.options || [])[0] || '').match(FILE_OPT_RE);
+    const n = m && m[1] ? Number(m[1]) : DEFAULT_MAX_FILE_MB;
+    return Math.min(HARD_MAX_FILE_MB, Math.max(1, n || DEFAULT_MAX_FILE_MB));
+  }
+
+  function fileTypes(q) {
+    const m = String((q.options || [])[0] || '').match(FILE_OPT_RE);
+    const list = m && m[2] ? m[2].split(',').filter((k) => FILE_TYPES[k]) : [];
+    return list.length ? list : DEFAULT_FILE_TYPES.slice();
+  }
+
+  function fileExt(name) {
+    const m = String(name || '').toLowerCase().match(/\.([a-z0-9]{1,6})$/);
+    return m ? m[1] : '';
+  }
+
+  function fileAllowedExts(types) {
+    return types.reduce((a, k) => a.concat(FILE_TYPES[k].ext), []);
   }
 
   function fmtSize(bytes) {
@@ -134,7 +165,7 @@ const DEFAULT_MAX_FILE_MB = 15;
   }
 
   /** رفع ملف إلى Google Drive عبر Apps Script */
-  async function uploadToDrive(file, formName) {
+  async function uploadToDrive(file, formName, cfg) {
     if (DEMO) {
       await sleep(600);
       return { fileId: 'DEMO_FILE_ID', url: 'https://drive.google.com/file/d/DEMO_FILE_ID/view', name: file.name };
@@ -147,7 +178,10 @@ const DEFAULT_MAX_FILE_MB = 15;
       body: JSON.stringify({
         fileName: file.name,
         mimeType: file.type || 'application/octet-stream',
-        formName: formName || 'عام',
+        formName: formName || '',
+        token: UPLOAD_TOKEN,
+        maxMB: cfg ? cfg.maxMB : DEFAULT_MAX_FILE_MB,
+        types: cfg ? cfg.types : DEFAULT_FILE_TYPES,
         base64
       })
     });
@@ -470,6 +504,9 @@ const DEFAULT_MAX_FILE_MB = 15;
 
   function buildFileInput(question) {
     const maxMB = fileMaxMB(question);
+    const types = fileTypes(question);
+    const allowedExts = fileAllowedExts(types);
+    const typesLabel = types.map((k) => FILE_TYPES[k].label).join('، ');
     const wrap = document.createElement('div');
     wrap.className = 'dropzone field-input';
     wrap.id = 'f_' + question.id;
@@ -479,6 +516,7 @@ const DEFAULT_MAX_FILE_MB = 15;
 
     const input = document.createElement('input');
     input.type = 'file';
+    input.accept = allowedExts.map((e) => '.' + e).join(',');
     input.className = 'dropzone-native';
     input.tabIndex = -1;
 
@@ -490,7 +528,7 @@ const DEFAULT_MAX_FILE_MB = 15;
     title.textContent = 'اسحب الملف وأفلته هنا، أو اضغط للاختيار';
     const sub = document.createElement('div');
     sub.className = 'dropzone-sub';
-    sub.textContent = 'الحد الأقصى ' + toArabicDigits(maxMB) + ' ميجابايت';
+    sub.textContent = typesLabel + ' · الحد الأقصى ' + toArabicDigits(maxMB) + ' ميجابايت';
     const chosen = document.createElement('div');
     chosen.className = 'dropzone-file hidden';
 
@@ -509,6 +547,12 @@ const DEFAULT_MAX_FILE_MB = 15;
 
     const setFile = (f) => {
       if (!f) return;
+      if (allowedExts.indexOf(fileExt(f.name)) === -1) {
+        state.files.delete(question.id);
+        show();
+        showFieldError(question, 'نوع الملف غير مسموح. المسموح: ' + typesLabel + '.');
+        return;
+      }
       if (f.size > maxMB * 1048576) {
         state.files.delete(question.id);
         show();
@@ -784,7 +828,7 @@ const DEFAULT_MAX_FILE_MB = 15;
         if (!f) { if (isFileQ(q)) a.value = ''; continue; }
         el('btnNext').querySelector('span:last-child').textContent = 'جارٍ رفع الملف…';
         try {
-          const up = await uploadToDrive(f, state.settings.form_title || state.settings.slug);
+          const up = await uploadToDrive(f, state.settings.slug, { maxMB: fileMaxMB(q), types: fileTypes(q) });
           a.value = up.url;
           a.file = { id: up.fileId, url: up.url, name: up.name, type: f.type || '' };
         } catch (upErr) {
