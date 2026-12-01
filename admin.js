@@ -37,8 +37,15 @@
     tab: 'responses',
     search: '',
     selected: new Set(),
-    admins: []
+    admins: [],
+    forms: [],
+    formId: null
   };
+
+  const FORM_KEY = 'ak_admin_current_form';
+  const curForm = () => state.forms.find((f) => f.id === state.formId) || null;
+  const formLink = (f) => new URL('./?f=' + encodeURIComponent((f || curForm() || {}).slug || ''), location.href).href;
+  const safeFileName = (t) => String(t || 'فورم').trim().replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, '_').slice(0, 60) || 'فورم';
 
   /* ------------------------------------------------------------
      عميل Supabase
@@ -61,17 +68,26 @@
      ------------------------------------------------------------ */
 
   const liveDb = {
+    async listForms() {
+      return must(await client().from('forms').select('*').order('created_at', { ascending: true })) || [];
+    },
+    async createForm(row) {
+      return must(await client().from('forms').insert(row).select().single());
+    },
+    async deleteForm(id) {
+      must(await client().from('forms').delete().eq('id', id));
+    },
     async getSettings() {
-      return must(await client().from('form_settings').select('*').eq('id', 1).maybeSingle()) || {};
+      return must(await client().from('forms').select('*').eq('id', state.formId).maybeSingle()) || {};
     },
     async saveSettings(patch) {
-      must(await client().from('form_settings').update(Object.assign({ updated_at: new Date().toISOString() }, patch)).eq('id', 1));
+      must(await client().from('forms').update(Object.assign({ updated_at: new Date().toISOString() }, patch)).eq('id', state.formId));
     },
     async listQuestions() {
-      return must(await client().from('form_questions').select('*').order('position', { ascending: true })) || [];
+      return must(await client().from('form_questions').select('*').eq('form_id', state.formId).order('position', { ascending: true })) || [];
     },
     async insertQuestion(row) {
-      return must(await client().from('form_questions').insert(row).select().single());
+      return must(await client().from('form_questions').insert(Object.assign({}, row, { form_id: state.formId })).select().single());
     },
     async updateQuestion(id, patch) {
       must(await client().from('form_questions').update(patch).eq('id', id));
@@ -85,7 +101,7 @@
       ));
     },
     async listSubmissions() {
-      return must(await client().from('submissions').select('*').order('created_at', { ascending: false })) || [];
+      return must(await client().from('submissions').select('*').eq('form_id', state.formId).order('created_at', { ascending: false })) || [];
     },
     async updateSubmission(id, patch) {
       must(await client().from('submissions').update(Object.assign({ updated_at: new Date().toISOString() }, patch)).eq('id', id));
@@ -99,13 +115,13 @@
       return res.data === true;
     },
     async insertSubmission(row) {
-      must(await client().from('submissions').insert(row));
+      must(await client().from('submissions').insert(Object.assign({}, row, { form_id: state.formId })));
     },
     async deleteMany(ids) {
       must(await client().from('submissions').delete().in('id', ids));
     },
     async resetAll() {
-      must(await client().from('submissions').delete().not('id', 'is', null));
+      must(await client().from('submissions').delete().eq('form_id', state.formId));
     },
     async clearDevice(id) {
       must(await client().from('submissions').update({ device_id: null }).eq('id', id));
@@ -187,7 +203,10 @@
   };
 
   const demoDb = {
-    async getSettings() { return Object.assign({}, demoStore.settings); },
+    async listForms() { return [Object.assign({ id: 'demo', slug: 'demo' }, demoStore.settings)]; },
+    async createForm() { throw new Error('وضع المعاينة'); },
+    async deleteForm() { throw new Error('وضع المعاينة'); },
+    async getSettings() { return Object.assign({ id: 'demo', slug: 'demo' }, demoStore.settings); },
     async saveSettings(patch) { Object.assign(demoStore.settings, patch); },
     async listQuestions() { return demoStore.questions.map((q) => Object.assign({}, q)); },
     async insertQuestion(row) {
@@ -690,8 +709,8 @@
     el('setNameLabel').value = (nq && nq.label) || '';
     el('setPhoneLabel').value = (pq && pq.label) || '';
 
-    const link = new URL('./index.html', location.href).href;
-    el('shareLink').textContent = link;
+    el('shareLink').textContent = formLink();
+    renderFormBar();
   }
 
   function renderAll() {
@@ -710,8 +729,23 @@
     el('bulkCount').textContent = toAr(n);
   }
 
+  async function loadForms() {
+    state.forms = (await db.listForms()) || [];
+    let saved = null;
+    try { saved = localStorage.getItem(FORM_KEY); } catch (_) { /* ignore */ }
+    if (!state.forms.some((f) => f.id === state.formId)) {
+      state.formId = (state.forms.find((f) => f.id === saved) || state.forms[0] || {}).id || null;
+    }
+  }
+
   async function loadAll() {
     try {
+      await loadForms();
+      if (!state.formId) {
+        renderFormBar();
+        toast('لا توجد فورمات. أنشئ فورمًا جديدًا.', true);
+        return;
+      }
       const results = await Promise.all([db.getSettings(), db.listQuestions(), db.listSubmissions()]);
       state.settings = results[0] || {};
       state.questions = (results[1] || []).slice().sort((a, b) => (a.position || 0) - (b.position || 0));
@@ -721,6 +755,171 @@
       console.error(error);
       toast('تعذّر تحميل البيانات: ' + (error.message || 'خطأ غير معروف'), true);
     }
+  }
+
+  /* ------------------------------------------------------------
+     شريط الفورمات: اختيار، إنشاء، نسخ الرابط، حذف
+     ------------------------------------------------------------ */
+
+  async function copyText(text, okMsg) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(okMsg);
+    } catch (_) {
+      toast('انسخ الرابط يدويًا: ' + text, true);
+    }
+  }
+
+  function renderFormBar() {
+    const host = el('formChips');
+    host.textContent = '';
+    state.forms.forEach((f) => {
+      const chip = document.createElement('div');
+      chip.className = 'form-chip' + (f.id === state.formId ? ' is-active' : '');
+      const main = document.createElement('button');
+      main.type = 'button';
+      main.className = 'chip-main';
+      main.textContent = f.form_title || f.slug;
+      main.addEventListener('click', () => selectForm(f.id));
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'chip-copy';
+      copy.textContent = 'نسخ رابط الفورم';
+      copy.title = formLink(f);
+      copy.addEventListener('click', () => copyText(formLink(f), 'تم نسخ رابط الفورم.'));
+      chip.appendChild(main);
+      chip.appendChild(copy);
+      host.appendChild(chip);
+    });
+    const f = curForm();
+    const viewLink = el('btnViewForm');
+    if (viewLink && f) viewLink.href = formLink(f);
+  }
+
+  async function selectForm(id) {
+    if (id === state.formId) return;
+    state.formId = id;
+    try { localStorage.setItem(FORM_KEY, id); } catch (_) { /* ignore */ }
+    state.selected.clear();
+    state.search = '';
+    el('searchInput').value = '';
+    await loadAll();
+  }
+
+  function slugFromTitle(title) {
+    const latin = String(title || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+    return latin || ('form-' + Math.random().toString(36).slice(2, 6));
+  }
+
+  function openNewFormModal() {
+    const body = document.createElement('div');
+    body.style.display = 'flex';
+    body.style.flexDirection = 'column';
+    body.style.gap = '14px';
+
+    const nameInput = makeInput('input', 'form-input', 'text');
+    nameInput.placeholder = 'مثال: تسجيل محاضرات الفصل الثاني';
+    const descInput = makeInput('textarea', 'form-input');
+    descInput.rows = 2;
+    descInput.placeholder = 'وصف قصير يظهر للزائر (اختياري)';
+    const slugInput = makeInput('input', 'form-input', 'text');
+    slugInput.dir = 'ltr';
+    slugInput.placeholder = 'form-slug';
+    let slugTouched = false;
+    slugInput.addEventListener('input', () => { slugTouched = true; });
+    nameInput.addEventListener('input', () => {
+      if (!slugTouched) slugInput.value = slugFromTitle(nameInput.value);
+    });
+    const hint = document.createElement('p');
+    hint.className = 'set-hint';
+    hint.textContent = 'الرابط المختصر: حروف إنجليزية صغيرة وأرقام وشرطات فقط. سيكون الرابط: ' + new URL('./?f=', location.href).href + '…';
+
+    body.appendChild(makeField('اسم الفورم', nameInput));
+    body.appendChild(makeField('وصف الفورم', descInput));
+    body.appendChild(makeField('الرابط المختصر (Slug)', slugInput));
+    body.appendChild(hint);
+
+    openModal({
+      title: 'إنشاء فورم جديد',
+      sub: 'يبدأ بسؤالين أساسيين (الاسم والهاتف) وتضيف عليهما ما تشاء.',
+      body,
+      buttons: [
+        { label: 'إلغاء', className: 'btn--ghost', onClick: closeModal },
+        {
+          label: 'إنشاء الفورم',
+          className: 'btn--primary',
+          onClick: async (btn) => {
+            const title = nameInput.value.trim();
+            const slug = slugInput.value.trim().toLowerCase();
+            if (!title) { toast('اكتب اسم الفورم.', true); return; }
+            if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || slug.length > 60) {
+              toast('الرابط المختصر: حروف إنجليزية صغيرة وأرقام وشرطات فقط.', true);
+              return;
+            }
+            btn.disabled = true;
+            try {
+              const row = await db.createForm({ slug, form_title: title, form_subtitle: descInput.value.trim() });
+              closeModal();
+              state.formId = row.id;
+              try { localStorage.setItem(FORM_KEY, row.id); } catch (_) { /* ignore */ }
+              await loadAll();
+              switchTab('settings');
+              toast('تم إنشاء الفورم. رابطه: ' + formLink(row));
+            } catch (error) {
+              const m = String((error && error.message) || '');
+              toast(/duplicate|23505|forms_slug_key/i.test(m + (error && error.code)) ? 'هذا الرابط المختصر مستخدم لفورم آخر.' : 'تعذّر الإنشاء: ' + m, true);
+              btn.disabled = false;
+            }
+          }
+        }
+      ]
+    });
+  }
+
+  function confirmDeleteForm() {
+    const f = curForm();
+    if (!f) return;
+    if (state.forms.length <= 1) {
+      toast('لا يمكن حذف الفورم الوحيد. أنشئ فورمًا آخر أولًا.', true);
+      return;
+    }
+    const body = document.createElement('div');
+    body.style.display = 'flex';
+    body.style.flexDirection = 'column';
+    body.style.gap = '12px';
+    const p = document.createElement('p');
+    p.className = 'card-text';
+    p.style.marginTop = '0';
+    p.textContent = 'سيُحذف الفورم «' + (f.form_title || f.slug) + '» نهائيًا مع أسئلته وكل مسجليه (' + toAr(state.submissions.length) + ' سجلًا) ولا يمكن التراجع. صدّر نسخة Excel أولًا إن احتجت. للتأكيد اكتب كلمة: حذف';
+    body.appendChild(p);
+    const input = makeInput('input', 'form-input', 'text');
+    input.placeholder = 'حذف';
+    body.appendChild(input);
+    openModal({
+      title: 'حذف الفورم؟',
+      body,
+      buttons: [
+        { label: 'إلغاء', className: 'btn--ghost', onClick: closeModal },
+        {
+          label: 'حذف الفورم',
+          className: 'btn--danger',
+          onClick: async (btn) => {
+            if (input.value.trim() !== 'حذف') { toast('اكتب كلمة «حذف» للتأكيد.', true); return; }
+            btn.disabled = true;
+            try {
+              await db.deleteForm(f.id);
+              state.formId = null;
+              closeModal();
+              await loadAll();
+              toast('تم حذف الفورم.');
+            } catch (error) {
+              toast('تعذّر الحذف: ' + ((error && error.message) || ''), true);
+              btn.disabled = false;
+            }
+          }
+        }
+      ]
+    });
   }
 
   /* ------------------------------------------------------------
@@ -1278,6 +1477,11 @@
      تصدير Excel
      ------------------------------------------------------------ */
 
+  function xlsxName() {
+    const f = curForm() || {};
+    return 'بيانات_' + safeFileName(f.form_title || f.slug) + '_عبدالله_خميس.xlsx';
+  }
+
   function exportExcel() {
     if (!state.submissions.length) {
       toast('لا توجد بيانات لتصديرها بعد.', true);
@@ -1308,7 +1512,7 @@
 
     openModal({
       title: 'اختر أعمدة ملف Excel',
-      sub: 'الملف: بيانات_عبدالله_خميس.xlsx',
+      sub: 'الملف: ' + xlsxName(),
       body,
       buttons: [
         { label: 'إلغاء', className: 'btn--ghost', onClick: closeModal },
@@ -1378,7 +1582,7 @@
     const wb = XLSX.utils.book_new();
     wb.Workbook = { Views: [{ RTL: true }] };
     XLSX.utils.book_append_sheet(wb, ws, 'البيانات');
-    XLSX.writeFile(wb, 'بيانات_عبدالله_خميس.xlsx');
+    XLSX.writeFile(wb, xlsxName());
 
     toast('تم تصدير ' + toAr(rows.length) + ' سجلًا إلى ملف Excel.');
   }
@@ -1506,6 +1710,8 @@
   });
 
   el('btnExport').addEventListener('click', exportExcel);
+  el('btnNewForm').addEventListener('click', openNewFormModal);
+  el('btnDeleteForm').addEventListener('click', confirmDeleteForm);
 
   el('btnAddQuestion').addEventListener('click', () => openQuestionModal(null));
 
@@ -1522,7 +1728,7 @@
   });
 
   el('btnCopyLink').addEventListener('click', async () => {
-    const link = new URL('./index.html', location.href).href;
+    const link = formLink();
     try {
       await navigator.clipboard.writeText(link);
       toast('تم نسخ رابط الاستمارة.');
