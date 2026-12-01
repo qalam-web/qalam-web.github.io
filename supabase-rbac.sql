@@ -27,14 +27,17 @@ create table if not exists public.admin_permissions (
 alter table public.admin_permissions enable row level security;
 revoke all on public.admin_permissions from anon, authenticated;
 
--- المدير العام (حسابك الأساسي) + نقل أي مشرفين موجودين سابقًا كمشرفين كاملين
-insert into public.admin_permissions
-  (email, full_name, is_super, is_active, form_scope,
-   can_view_data, can_export_excel, can_edit_submissions, can_delete_submissions, can_manage_form)
-values ('alshwsh408@gmail.com', 'عبدالله خميس', true, true, 'all', true, true, true, true, true)
-on conflict (email) do update set is_super = true, is_active = true, form_scope = 'all',
-  can_view_data = true, can_export_excel = true, can_edit_submissions = true,
-  can_delete_submissions = true, can_manage_form = true;
+-- المدير العام: لا يوجد بريد شخصي في هذا الملف (المستودع عام).
+-- بعد تشغيل الملف أنشئ حساب المدير من Authentication -> Users ثم نفّذ مرة واحدة،
+-- مع استبدال YOUR_ADMIN_EMAIL ببريدك (لا تحفظ بريدًا حقيقيًا في المستودع):
+--
+--   insert into public.admin_permissions
+--     (email, full_name, is_super, is_active, form_scope,
+--      can_view_data, can_export_excel, can_edit_submissions, can_delete_submissions, can_manage_form)
+--   values ('YOUR_ADMIN_EMAIL', 'المدير العام', true, true, 'all', true, true, true, true, true)
+--   on conflict (email) do update set is_super = true, is_active = true;
+--
+-- ملاحظة: المخطط الحالي الكامل في schema-current.sql، وهذا الملف يبقى للرجوع فقط.
 
 insert into public.admin_permissions
   (email, is_super, form_scope, can_view_data, can_export_excel, can_edit_submissions, can_delete_submissions, can_manage_form)
