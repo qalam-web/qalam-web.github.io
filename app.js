@@ -18,7 +18,7 @@
     !/YOUR|EXAMPLE|XXXX/i.test(String(CFG.SUPABASE_URL) + String(CFG.SUPABASE_ANON_KEY))
   );
   const DEMO = FORCE_DEMO || !CONFIGURED;
-  const STORE_KEY = 'ak_form_v1_submitted';
+  const SLUG = (params.get('f') || '').trim().toLowerCase();
 
   /* ------------------------------------------------------------
      أدوات مساعدة
@@ -67,11 +67,13 @@
 
   /** معرّف الجهاز (يُحفظ في المتصفح، منع التكرار هنا على أفضل جهد) */
   function deviceId() {
-    const KEY = 'ak_device_id_v1';
+    // مفتاح معزول لكل فورم: ak_form_portal_<form_id>
+    const FID = String((state.settings && state.settings.id) || 'demo');
+    const KEY = 'ak_form_portal_' + FID;
     let id = null;
     try { id = localStorage.getItem(KEY); } catch (_) { /* ignore */ }
     if (!id) {
-      const m = document.cookie.match(/(?:^|; )ak_device=([^;]+)/);
+      const m = document.cookie.match(new RegExp('(?:^|; )ak_device_' + FID + '=([^;]+)'));
       if (m) id = m[1];
     }
     if (!id) {
@@ -80,7 +82,7 @@
         : 'd-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
     }
     try { localStorage.setItem(KEY, id); } catch (_) { /* ignore */ }
-    document.cookie = 'ak_device=' + id + '; max-age=315360000; path=/; SameSite=Lax';
+    document.cookie = 'ak_device_' + FID + '=' + id + '; max-age=315360000; path=/; SameSite=Lax';
     return id;
   }
 
@@ -148,6 +150,7 @@
         questions: DEMO_QUESTIONS.map((q) => Object.assign({}, q))
       };
     },
+    async openForms() { return []; },
     async status() { return { accepting: true, reason: 'open' }; },
     async submit(payload) {
       await sleep(750);
@@ -175,34 +178,35 @@
   const liveApi = {
     async getForm() {
       const c = client();
-      const [settingsRes, questionsRes] = await Promise.all([
-        c.from('form_settings')
-          .select('*')
-          .eq('id', 1)
-          .maybeSingle(),
-        c.from('form_questions')
-          .select('id,field_key,label,field_type,is_required,position,options,hint')
-          .eq('is_active', true)
-          .order('position', { ascending: true })
-      ]);
+      const formRes = await c.from('forms').select('*').eq('slug', SLUG).maybeSingle();
+      if (formRes.error) throw formRes.error;
+      if (!formRes.data) return { settings: null, questions: [] };
 
-      if (settingsRes.error) throw settingsRes.error;
+      const questionsRes = await c.from('form_questions')
+        .select('id,field_key,label,field_type,is_required,position,options,hint')
+        .eq('form_id', formRes.data.id)
+        .eq('is_active', true)
+        .order('position', { ascending: true });
       if (questionsRes.error) throw questionsRes.error;
 
-      return {
-        settings: settingsRes.data || {},
-        questions: questionsRes.data || []
-      };
+      return { settings: formRes.data, questions: questionsRes.data || [] };
+    },
+
+    async openForms() {
+      const { data, error } = await client().rpc('open_forms');
+      if (error) throw error;
+      return data || [];
     },
 
     async status() {
-      const { data, error } = await client().rpc('form_status');
+      const { data, error } = await client().rpc('form_status', { p_form: state.settings.id });
       if (error) throw error;
       return data || { accepting: true, reason: 'open' };
     },
 
     async submit(payload) {
       const { error } = await client().from('submissions').insert({
+        form_id: state.settings.id,
         full_name: payload.full_name,
         phone: payload.phone,
         answers: payload.answers,
@@ -228,7 +232,7 @@
      العرض
      ------------------------------------------------------------ */
 
-  const VIEWS = ['viewWelcome', 'viewLoading', 'viewClosed', 'viewDone', 'viewError', 'viewForm'];
+  const VIEWS = ['viewList', 'viewWelcome', 'viewLoading', 'viewClosed', 'viewDone', 'viewError', 'viewForm'];
 
   function showView(id) {
     VIEWS.forEach((v) => el(v).classList.toggle('hidden', v !== id));
@@ -695,6 +699,33 @@
      التشغيل
      ------------------------------------------------------------ */
 
+  async function showFormList() {
+    document.title = 'عبدالله خميس — الاستمارات';
+    const forms = await api.openForms();
+    const host = el('listHost');
+    host.textContent = '';
+    if (!forms.length) {
+      el('closedMessage').textContent = 'أهلًا بك. لا توجد استمارات مفتوحة حاليًا، يمكنك العودة لاحقًا.';
+      showView('viewClosed');
+      return;
+    }
+    forms.forEach((f) => {
+      const a = document.createElement('a');
+      a.className = 'form-link-card';
+      a.href = './?f=' + encodeURIComponent(f.slug);
+      const t = document.createElement('b');
+      t.textContent = f.form_title || f.slug;
+      a.appendChild(t);
+      if (f.form_subtitle) {
+        const d = document.createElement('span');
+        d.textContent = f.form_subtitle;
+        a.appendChild(d);
+      }
+      host.appendChild(a);
+    });
+    showView('viewList');
+  }
+
   async function boot() {
     if (DEMO) {
       document.body.classList.add('has-banner');
@@ -707,7 +738,16 @@
     showView('viewLoading');
 
     try {
+      if (!DEMO && !SLUG) {
+        await showFormList();
+        return;
+      }
+
       const form = await api.getForm();
+      if (!form.settings) {
+        showError('هذا الرابط غير صحيح أو أن الفورم لم يعد موجودًا.');
+        return;
+      }
 
       state.settings = form.settings || {};
       state.questions = (form.questions || [])
