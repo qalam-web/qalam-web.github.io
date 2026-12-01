@@ -113,7 +113,11 @@
         </button>
         <button class="nav-btn" data-tab="security" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="10.5" width="14" height="9.5" rx="2.4"/><path d="M8.2 10.5V8a3.8 3.8 0 017.6 0v2.5" stroke-linecap="round"/></svg>
-          المشرفون والأمان
+          الأمان وكلمة المرور
+        </button>
+        <button class="nav-btn only-super" data-tab="admins" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5" stroke-linecap="round"/><path d="M16.5 6.5a2.8 2.8 0 010 5.4M18 14.2c1.6.6 2.7 2.2 3 4.3" stroke-linecap="round"/></svg>
+          المشرفون والصلاحيات
         </button>
       </nav>
 
@@ -121,6 +125,7 @@
 
       <div class="rail-foot">
         <div class="user-chip"><span class="user-dot"></span><span id="userEmail">—</span></div>
+        <div class="role-badge" id="roleBadge"></div>
         <button class="btn btn--ghost btn--sm" id="btnLogout" type="button" style="color:#F5F2EA;border-color:rgba(212,175,55,.35)">تسجيل الخروج</button>
       </div>
     </aside>
@@ -357,23 +362,21 @@
             </div>
             <div><button class="btn btn--primary btn--sm" id="btnChangePw" type="button">تغيير كلمة المرور</button></div>
 
-            <div class="divider"></div>
-            <h3 class="set-section">المشرفون</h3>
-            <div class="q-list" id="adminList"></div>
-
-            <div class="two-col">
-              <div class="form-field">
-                <label class="form-label" for="adminEmail">بريد مشرف جديد</label>
-                <input class="form-input" id="adminEmail" type="email" dir="ltr" autocomplete="off" placeholder="name@example.com" />
-              </div>
-              <div class="form-field">
-                <label class="form-label" for="adminPw">كلمة مرور المشرف الجديد</label>
-                <input class="form-input" id="adminPw" type="password" dir="ltr" autocomplete="new-password" />
-              </div>
-            </div>
-            <div class="set-hint" style="margin-top:-6px">إن كان للبريد حساب سابق يكفي إضافته، وتُهمَل كلمة المرور.</div>
-            <div><button class="btn btn--outline btn--sm" id="btnAddAdmin" type="button">+ إضافة مشرف</button></div>
           </div>
+        </div>
+      </section>
+
+      <!-- المشرفون والصلاحيات (للمدير العام فقط) -->
+      <section id="tabAdmins" class="tab-panel hidden">
+        <div class="panel-card">
+          <div class="admins-head">
+            <div>
+              <h3 class="set-section" style="margin:0">المشرفون</h3>
+              <p class="set-hint" style="margin:4px 0 0">أنشئ حسابات مشرفين وحدّد صلاحية كل واحد بدقة. الحماية مطبّقة في قاعدة البيانات أيضًا.</p>
+            </div>
+            <button class="btn btn--primary btn--sm" id="btnAddAdmin" type="button">+ إضافة مشرف</button>
+          </div>
+          <div class="q-list" id="adminList"></div>
         </div>
       </section>
 
