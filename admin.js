@@ -17,7 +17,7 @@
 
   const AR = '٠١٢٣٤٥٦٧٨٩';
   const toAr = (v) => String(v == null ? '' : v).replace(/[0-9]/g, (d) => AR[Number(d)]);
-  const el = (id) => document.getElementById(id);
+  const el = (id) => document.getElementById(id) || (console.warn("Missing element #" + id), document.createElement("div"));
 
   const TYPE_LABELS = {
     text: 'نص قصير',
