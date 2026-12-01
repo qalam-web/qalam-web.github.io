@@ -1516,3 +1516,7 @@ textarea.form-input { min-height: 88px; resize: vertical; line-height: 1.85; }
 .chip-copy { border-inline-start: 1px solid rgba(6, 95, 70, .25); color: #8a6d00; font-size: 12px; }
 .chip-copy:hover { background: rgba(212, 175, 55, .2); }
 .form-bar-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.form-bar-actions .btn { flex: 0 0 auto; }
+.form-chip { max-width: 100%; }
+.chip-main { text-align: start; }
