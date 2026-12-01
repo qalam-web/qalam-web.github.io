@@ -43,7 +43,7 @@
     return { maxMB: Math.min(15, Math.max(1, n || 15)), types: list.length ? list : DEFAULT_FILE_TYPES.slice() };
   }
 
-  function qType(q) { return isFileQ(q) ? 'file' : (q.field_type || 'text'); }
+  function qType(q) { return window.QT ? QT.kind(q) : (isFileQ(q) ? 'file' : (q.field_type || 'text')); }
 
   /** معلومات الملف المرفوع في إجابة: { id, url, name, type } أو null */
   function fileInfo(submission, questionId) {
@@ -340,6 +340,19 @@
     return found ? String(found.value == null ? '' : found.value) : '';
   }
 
+  /** نص الإجابة منسّقًا حسب نوع السؤال (Excel والطباعة): نجوم، مقياس، اختيارات متعددة */
+  function answerText(submission, questionId) {
+    const q = state.questions.find((x) => x.id === questionId);
+    const v = answerValue(submission, questionId);
+    return window.QT && q ? QT.plain(q, v) : v;
+  }
+
+  /** عنصر منسّق للجدول والمعاينة، أو null لعرض النص العادي */
+  function answerNode(submission, questionId) {
+    const q = state.questions.find((x) => x.id === questionId);
+    return window.QT && q ? QT.node(q, answerValue(submission, questionId)) : null;
+  }
+
   /* ------------------------------------------------------------
      الأعمدة الديناميكية
      ------------------------------------------------------------ */
@@ -536,7 +549,10 @@
           a.rel = 'noopener noreferrer';
           a.textContent = 'عرض الملف';
           td.appendChild(a);
-        } else if (value) td.textContent = value;
+        } else if (value) {
+          const rich = answerNode(s, c.id);
+          if (rich) td.appendChild(rich); else td.textContent = answerText(s, c.id);
+        }
         else { td.textContent = '—'; td.classList.add('cell-empty'); }
         tr.appendChild(td);
       });
@@ -662,10 +678,10 @@
       chipReq.textContent = q.is_required ? 'إلزامي' : 'اختياري';
       meta.appendChild(chipReq);
 
-      if (q.field_type === 'select' && q.options && q.options.length) {
+      if (window.QT && QT.hasOptions(qType(q)) && QT.options(q).length) {
         const chipOpts = document.createElement('span');
         chipOpts.className = 'chip chip--muted';
-        chipOpts.textContent = toAr(q.options.length) + ' خيارات';
+        chipOpts.textContent = toAr(QT.options(q).length) + ' خيارات';
         meta.appendChild(chipOpts);
       }
 
@@ -1164,7 +1180,7 @@
       const fi = fileInfo(sub, it.id);
       const val = fi
         ? ((/^image\//i.test(fi.type || '') ? '<img src="' + esc(driveThumb(fi.id)) + '" alt="" />' : '') + '<a href="' + esc(fi.url || v) + '">' + esc(fi.name || fi.url || v) + '</a>')
-        : esc(v);
+        : esc(answerText(sub, it.id));
       return '<div class="row"><div class="q">' + esc(it.label) + '</div><div class="a">' + val + '</div></div>';
     }).join('');
     const w = window.open('', '_blank');
@@ -1251,7 +1267,7 @@
         const a = document.createElement('div');
         a.className = 'pv-a';
         if (fi) { a.appendChild(buildAttachment(fi)); }
-        else if (v) a.textContent = v;
+        else if (v) { const rich = answerNode(sub, it.id); if (rich) a.appendChild(rich); else a.textContent = answerText(sub, it.id); }
         else { a.textContent = '—'; a.classList.add('cell-empty'); }
         cell.appendChild(q);
         cell.appendChild(a);
@@ -1325,22 +1341,154 @@
     body.appendChild(makeField('نص التلميح', hintInput));
 
     const typeSelect = makeInput('select', 'form-input');
-    Object.keys(TYPE_LABELS).forEach((key) => {
+    const TYPE_ORDER = ['text', 'textarea', 'number', 'email', 'phone', 'radio', 'select', 'checkbox', 'rating', 'scale', 'date', 'time', 'url', 'file'];
+    const curKind = qType(q);
+    if (TYPE_ORDER.indexOf(curKind) === -1) TYPE_ORDER.push(curKind);
+    TYPE_ORDER.forEach((key) => {
+      if (isSystem && key !== curKind) return;
       const opt = document.createElement('option');
       opt.value = key;
-      opt.textContent = TYPE_LABELS[key];
+      opt.textContent = TYPE_LABELS[key] || key;
       typeSelect.appendChild(opt);
     });
-    typeSelect.value = qType(q);
+    typeSelect.value = curKind;
     if (isSystem) typeSelect.disabled = true;
     body.appendChild(makeField(isSystem ? 'نوع الحقل (ثابت للأسئلة الأساسية)' : 'نوع الحقل', typeSelect));
 
+    /* محرر الخيارات: بطاقات صغيرة أو لصق عدة خيارات دفعة واحدة */
+    const optState = window.QT ? QT.options(q).slice() : (q.options || []).slice();
+    if (!optState.length) optState.push('', '');
     const optionsWrap = document.createElement('div');
-    const optionsArea = makeInput('textarea', 'form-input');
-    optionsArea.value = (q.options || []).join('\n');
-    optionsArea.placeholder = 'اكتب كل خيار في سطر مستقل';
-    optionsWrap.appendChild(makeField('خيارات القائمة (خيار في كل سطر)', optionsArea));
-    body.appendChild(optionsWrap);
+    optionsWrap.className = 'qt-opts';
+    const optList = document.createElement('div');
+    optList.className = 'qt-opt-list';
+    const bulkArea = makeInput('textarea', 'form-input qt-bulk');
+    bulkArea.placeholder = 'الصق الخيارات هنا، خيار في كل سطر';
+    bulkArea.classList.add('hidden');
+    const GOVS = ['القاهرة', 'الجيزة', 'الإسكندرية', 'القليوبية', 'الشرقية', 'الدقهلية', 'الغربية', 'المنوفية', 'البحيرة', 'كفر الشيخ', 'دمياط', 'بورسعيد', 'الإسماعيلية', 'السويس', 'شمال سيناء', 'جنوب سيناء', 'الفيوم', 'بني سويف', 'المنيا', 'أسيوط', 'سوهاج', 'قنا', 'الأقصر', 'أسوان', 'البحر الأحمر', 'الوادي الجديد', 'مطروح'];
+    const GRADES = ['الفرقة الأولى', 'الفرقة الثانية', 'الفرقة الثالثة', 'الفرقة الرابعة'];
+
+    function renderOpts() {
+      optList.innerHTML = '';
+      optState.forEach((text, i) => {
+        const row = document.createElement('div');
+        row.className = 'qt-opt';
+        const n = document.createElement('span');
+        n.className = 'qt-opt-n';
+        n.textContent = toAr(i + 1);
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.value = text;
+        inp.placeholder = 'نص الخيار';
+        inp.addEventListener('input', () => { optState[i] = inp.value; refreshPreview(); });
+        inp.addEventListener('paste', (e) => {
+          const t = (e.clipboardData || window.clipboardData).getData('text') || '';
+          if (t.indexOf('\n') === -1) return;
+          e.preventDefault();
+          const parts = t.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+          optState.splice(i, 1, ...parts);
+          renderOpts();
+          refreshPreview();
+        });
+        inp.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          optState.splice(i + 1, 0, '');
+          renderOpts();
+          const nxt = optList.querySelectorAll('input')[i + 1];
+          if (nxt) nxt.focus();
+        });
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.title = 'حذف الخيار';
+        del.setAttribute('aria-label', 'حذف الخيار');
+        del.textContent = '×';
+        del.addEventListener('click', () => {
+          optState.splice(i, 1);
+          if (!optState.length) optState.push('');
+          renderOpts();
+          refreshPreview();
+        });
+        row.appendChild(n);
+        row.appendChild(inp);
+        row.appendChild(del);
+        optList.appendChild(row);
+      });
+    }
+    function mini(label, fn) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.addEventListener('click', fn);
+      return b;
+    }
+    const optTools = document.createElement('div');
+    optTools.className = 'qt-opt-tools';
+    optTools.appendChild(mini('+ إضافة خيار', () => {
+      optState.push('');
+      renderOpts();
+      const all = optList.querySelectorAll('input');
+      if (all.length) all[all.length - 1].focus();
+    }));
+    optTools.appendChild(mini('لصق عدة خيارات', () => {
+      const showing = !bulkArea.classList.contains('hidden');
+      if (showing) {
+        const lines = bulkArea.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+        if (lines.length) {
+          const base = optState.filter((s) => s.trim());
+          optState.length = 0;
+          base.concat(lines).forEach((s) => optState.push(s));
+        }
+        bulkArea.value = '';
+        bulkArea.classList.add('hidden');
+        renderOpts();
+        refreshPreview();
+      } else {
+        bulkArea.classList.remove('hidden');
+        bulkArea.focus();
+      }
+    }));
+    optTools.appendChild(mini('المحافظات المصرية', () => { optState.length = 0; GOVS.forEach((s) => optState.push(s)); renderOpts(); refreshPreview(); }));
+    optTools.appendChild(mini('الفرق الدراسية', () => { optState.length = 0; GRADES.forEach((s) => optState.push(s)); renderOpts(); refreshPreview(); }));
+    const optHint = document.createElement('div');
+    optHint.className = 'set-hint';
+    optHint.textContent = 'اضغط Enter لإضافة خيار جديد. «لصق عدة خيارات» يضيف كل سطر كخيار مستقل (اضغطه مرة ثانية للتطبيق).';
+    optionsWrap.appendChild(optList);
+    optionsWrap.appendChild(bulkArea);
+    optionsWrap.appendChild(optTools);
+    optionsWrap.appendChild(optHint);
+    const optionsField = makeField('الخيارات', optionsWrap);
+    body.appendChild(optionsField);
+    renderOpts();
+
+    /* إعدادات النص الطويل: عدّاد الأحرف */
+    const counterWrap = document.createElement('div');
+    counterWrap.style.display = 'flex';
+    counterWrap.style.flexDirection = 'column';
+    counterWrap.style.gap = '10px';
+    const counterLab = document.createElement('label');
+    counterLab.style.display = 'inline-flex';
+    counterLab.style.alignItems = 'center';
+    counterLab.style.gap = '8px';
+    counterLab.style.minHeight = '40px';
+    const counterCb = document.createElement('input');
+    counterCb.type = 'checkbox';
+    const curMax = window.QT ? QT.maxLen(q) : 0;
+    counterCb.checked = curMax > 0;
+    const counterTxt = document.createElement('span');
+    counterTxt.textContent = 'إظهار عدّاد الأحرف مع حدّ أقصى';
+    counterLab.appendChild(counterCb);
+    counterLab.appendChild(counterTxt);
+    const maxInput = makeInput('input', 'form-input', 'number');
+    maxInput.min = '20';
+    maxInput.max = '5000';
+    maxInput.step = '10';
+    maxInput.inputMode = 'numeric';
+    maxInput.value = String(curMax || 500);
+    const maxField = makeField('الحد الأقصى لعدد الأحرف (٢٠ إلى ٥٠٠٠)', maxInput);
+    counterWrap.appendChild(counterLab);
+    counterWrap.appendChild(maxField);
+    body.appendChild(counterWrap);
 
     const fileWrap = document.createElement('div');
     fileWrap.className = 'file-settings';
@@ -1379,12 +1527,28 @@
     fileWrap.appendChild(makeField('أنواع الملفات المسموحة', typesBox));
     body.appendChild(fileWrap);
 
+    function cleanOpts(k) {
+      const seen = new Set();
+      const out = [];
+      optState.forEach((raw) => {
+        let t = String(raw || '').replace(/\s+/g, ' ').trim();
+        if (k === 'checkbox') t = t.replace(/\s*[,،]\s*/g, ' ').trim();
+        if (t && !seen.has(t)) { seen.add(t); out.push(t); }
+      });
+      return out;
+    }
+    function counterMax() {
+      const n = Math.floor(Number(maxInput.value));
+      return counterCb.checked && n >= 20 && n <= 5000 ? n : 0;
+    }
+
     const toggleOptions = () => {
-      optionsWrap.classList.toggle('hidden', typeSelect.value !== 'select');
-      fileWrap.classList.toggle('hidden', typeSelect.value !== 'file');
+      const k = typeSelect.value;
+      optionsField.classList.toggle('hidden', !(window.QT && QT.hasOptions(k)));
+      fileWrap.classList.toggle('hidden', k !== 'file');
+      counterWrap.classList.toggle('hidden', k !== 'textarea');
+      maxField.classList.toggle('hidden', !counterCb.checked);
     };
-    typeSelect.addEventListener('change', toggleOptions);
-    toggleOptions();
 
     const reqRow = document.createElement('div');
     reqRow.className = 'set-row';
@@ -1414,6 +1578,71 @@
     reqRow.appendChild(reqSwitch);
     body.appendChild(reqRow);
 
+    /* معاينة حية للسؤال أثناء التعديل */
+    const prevBox = document.createElement('div');
+    prevBox.className = 'qt-preview-box';
+    const prevTag = document.createElement('div');
+    prevTag.className = 'qt-preview-tag';
+    prevTag.textContent = 'معاينة حية (هكذا يراه الزائر)';
+    const prevHost = document.createElement('div');
+    prevBox.appendChild(prevTag);
+    prevBox.appendChild(prevHost);
+    body.appendChild(prevBox);
+
+    function refreshPreview() {
+      if (!window.QT) return;
+      const k = typeSelect.value;
+      const enc = k === 'file' ? QT.encode('file', {}) : QT.encode(k, { options: cleanOpts(k), maxLen: counterMax() });
+      const spec = Object.assign({ id: 'qt-pv' }, enc);
+      prevHost.innerHTML = '';
+      const ql = document.createElement('div');
+      ql.className = 'qt-preview-q';
+      ql.appendChild(document.createTextNode(labelInput.value.trim() || 'نص السؤال يظهر هنا'));
+      const st = document.createElement('span');
+      st.className = reqInput.checked ? 'req' : 'opt';
+      st.textContent = reqInput.checked ? ' *' : '';
+      ql.appendChild(st);
+      prevHost.appendChild(ql);
+      if (hintInput.value.trim()) {
+        const h = document.createElement('p');
+        h.className = 'qt-preview-h';
+        h.textContent = hintInput.value.trim();
+        prevHost.appendChild(h);
+      } else {
+        ql.style.marginBottom = '8px';
+      }
+      let ctl;
+      if (k === 'file') {
+        ctl = document.createElement('div');
+        ctl.className = 'dropzone';
+        ctl.style.pointerEvents = 'none';
+        const t = document.createElement('div');
+        t.className = 'dropzone-title';
+        t.textContent = 'اسحب الملف وأفلته هنا، أو اضغط للاختيار';
+        const sb = document.createElement('div');
+        sb.className = 'dropzone-sub';
+        const types = Object.keys(typeChecks).filter((kk) => typeChecks[kk].checked).map((kk) => FILE_TYPE_LABELS[kk]);
+        sb.textContent = (types.join('، ') || '—') + ' · الحد الأقصى ' + toAr(Math.floor(Number(sizeInput.value)) || 0) + ' ميجابايت';
+        ctl.appendChild(t);
+        ctl.appendChild(sb);
+      } else if (k === 'phone') {
+        ctl = document.createElement('input');
+        ctl.className = 'field-input is-ltr';
+        ctl.placeholder = '01XXXXXXXXX';
+      } else {
+        ctl = QT.buildControl(spec, {});
+      }
+      const wrapField = document.createElement('div');
+      wrapField.className = 'field';
+      wrapField.appendChild(ctl);
+      prevHost.appendChild(wrapField);
+    }
+    [labelInput, hintInput, maxInput, sizeInput].forEach((x) => x.addEventListener('input', refreshPreview));
+    [typeSelect, reqInput, counterCb].forEach((x) => x.addEventListener('change', () => { toggleOptions(); refreshPreview(); }));
+    Object.keys(typeChecks).forEach((kk) => typeChecks[kk].addEventListener('change', refreshPreview));
+    toggleOptions();
+    refreshPreview();
+
     openModal({
       title: isNew ? 'سؤال جديد' : 'تعديل السؤال',
       sub: isSystem
@@ -1433,7 +1662,7 @@
               return;
             }
 
-            const type = isSystem ? q.field_type : typeSelect.value;
+            const type = isSystem ? qType(q) : typeSelect.value;
             let fileOpt = '__file__';
             if (type === 'file') {
               const mb = Math.floor(Number(sizeInput.value));
@@ -1449,17 +1678,23 @@
               }
               fileOpt = '__file__:' + mb + ':' + picked.join(',');
             }
-            const options = type === 'select'
-              ? optionsArea.value.split('\n').map((s) => s.trim()).filter(Boolean)
-              : (type === 'file' ? [fileOpt] : []);
-
-            if (type === 'select' && !options.length) {
-              toast('أضف خيارًا واحدًا على الأقل للقائمة.', true);
+            if (type === 'textarea' && counterCb.checked && !counterMax()) {
+              toast('الحد الأقصى للأحرف يجب أن يكون بين ٢٠ و٥٠٠٠.', true);
+              maxInput.focus();
               return;
             }
+            const optList2 = cleanOpts(type);
+            if (QT.hasOptions(type) && !optList2.length) {
+              toast('أضف خيارًا واحدًا على الأقل.', true);
+              return;
+            }
+            const enc = isSystem
+              ? { field_type: q.field_type, options: q.options || [] }
+              : QT.encode(type, { options: optList2, maxLen: counterMax(), fileOpt });
+            const options = enc.options;
 
             btn.disabled = true;
-            const dbType = type === 'file' ? 'text' : type;
+            const dbType = enc.field_type;
 
             try {
               if (isNew) {
@@ -1590,28 +1825,48 @@
       const value = answerValue(submission, col.id);
       let input;
 
-      if (q && q.field_type === 'textarea') {
+      const qk = q ? qType(q) : 'text';
+      const qopts = q && window.QT ? QT.options(q) : ((q && q.options) || []);
+      if (qk === 'textarea') {
         input = makeInput('textarea', 'form-input');
-      } else if (q && q.field_type === 'select' && (q.options || []).length) {
+      } else if ((qk === 'select' || qk === 'radio') && qopts.length) {
         input = makeInput('select', 'form-input');
         const blank = document.createElement('option');
         blank.value = '';
         blank.textContent = '— بدون إجابة —';
         input.appendChild(blank);
-        q.options.forEach((option) => {
+        qopts.forEach((option) => {
           const op = document.createElement('option');
           op.value = option;
           op.textContent = option;
           input.appendChild(op);
         });
-        if (value && q.options.indexOf(value) === -1) {
+        if (value && qopts.indexOf(value) === -1) {
           const op = document.createElement('option');
           op.value = value;
           op.textContent = value;
           input.appendChild(op);
         }
+      } else if (qk === 'rating' || qk === 'scale') {
+        input = makeInput('select', 'form-input');
+        const blank = document.createElement('option');
+        blank.value = '';
+        blank.textContent = '— بدون إجابة —';
+        input.appendChild(blank);
+        const top = qk === 'rating' ? 5 : 10;
+        for (let n = 1; n <= top; n++) {
+          const op = document.createElement('option');
+          op.value = String(n);
+          op.textContent = toAr(n) + ' من ' + toAr(top);
+          input.appendChild(op);
+        }
+      } else if (qk === 'date' || qk === 'time') {
+        input = makeInput('input', 'form-input', qk);
+        input.dir = 'ltr';
       } else {
         input = makeInput('input', 'form-input', 'text');
+        if (qk === 'checkbox') input.placeholder = 'افصل بين الاختيارات بفاصلة وفراغ: خيار 1, خيار 2';
+        if (qk === 'url') { input.dir = 'ltr'; input.placeholder = 'https://example.com'; }
       }
 
       input.value = value;
@@ -1892,7 +2147,7 @@
       if (c.key === '__date') return fmtDate(s.created_at);
       if (c.key === '__name') return s.full_name || '';
       if (c.key === '__phone') return s.phone || '';
-      return answerValue(s, c.key);
+      return answerText(s, c.key);
     };
     const rows = state.submissions.map((s) => chosen.map((c) => cellOf(s, c)));
     const phoneCol = chosen.findIndex((c) => c.key === '__phone');
