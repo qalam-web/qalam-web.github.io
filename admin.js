@@ -3193,7 +3193,7 @@
       }
     } catch (error) {
       console.error(error);
-      showLoginError('تعذّر التحقق من الصلاحيات. تأكد من تنفيذ ملف supabase-rbac.sql.');
+      showLoginError('تعذّر التحقق من الصلاحيات. تأكد من تنفيذ ملف schema-current.sql.');
       showView('viewLogin');
       return;
     }
@@ -3271,6 +3271,37 @@
     }
   });
 
+  /** تأكيد تغيير الرابط المختصر لفورم قائم: الروابط وأكواد QR القديمة ستتوقف */
+  function confirmSlugChange(oldSlug, newSlug) {
+    return new Promise((resolve) => {
+      const body = document.createElement('div');
+      body.style.display = 'flex';
+      body.style.flexDirection = 'column';
+      body.style.gap = '12px';
+      const p = document.createElement('p');
+      p.className = 'card-text';
+      p.style.marginTop = '0';
+      p.textContent = 'تغيير الرابط المختصر سيُوقف الروابط وأكواد QR القديمة عن العمل، وكل من يملك الرابط القديم سيصل إلى صفحة غير موجودة. ستحتاج إلى مشاركة الرابط الجديد وطباعة أكواد QR من جديد.';
+      body.appendChild(p);
+      const row = document.createElement('p');
+      row.className = 'card-text';
+      row.dir = 'ltr';
+      row.style.margin = '0';
+      row.textContent = oldSlug + '  →  ' + newSlug;
+      body.appendChild(row);
+      let done = false;
+      const finish = (v) => { if (done) return; done = true; closeModal(); resolve(v); };
+      openModal({
+        title: 'تغيير الرابط المختصر؟',
+        body,
+        buttons: [
+          { label: 'إلغاء', className: 'btn--ghost', onClick: () => finish(false) },
+          { label: 'نعم، غيّر الرابط', className: 'btn--danger', onClick: () => finish(true) }
+        ]
+      });
+    });
+  }
+
   el('btnSaveSettings').addEventListener('click', async (event) => {
     const btn = event.currentTarget;
     const maxRaw = el('capMax').value.trim();
@@ -3297,6 +3328,12 @@
       toast(slugOk === null ? 'جارٍ التحقق من الرابط، أعد المحاولة.' : 'عدّل الرابط المختصر أولًا.', true);
       el('setSlug').focus();
       return;
+    }
+
+    const curSlug = (curForm() || {}).slug;
+    if (curSlug && slugVal !== curSlug) {
+      const okChange = await confirmSlugChange(curSlug, slugVal);
+      if (!okChange) return;
     }
 
     btn.disabled = true;
