@@ -669,7 +669,7 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
       const f = state.files.get(question.id);
       chosen.classList.toggle('hidden', !f);
       wrap.classList.toggle('has-file', Boolean(f));
-      if (f) chosen.textContent = '✓ ' + f.name + ' · ' + fmtSize(f.size);
+      if (f) chosen.textContent = '✓ \u2068' + f.name + '\u2069 · ' + fmtSize(f.size);
     };
 
     const setFile = (f) => {
@@ -1175,7 +1175,7 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
       }
 
       const count = state.questions.length;
-      el('welcomeMetaCount').textContent = toArabicDigits(count) + (count === 1 ? ' سؤال' : ' أسئلة');
+      el('welcomeMetaCount').textContent = toArabicDigits(count) + (count === 1 ? ' سؤال' : count === 2 ? ' سؤالان' : count <= 10 ? ' أسئلة' : ' سؤالًا');
 
       state.index = 0;
       showView('viewWelcome');
