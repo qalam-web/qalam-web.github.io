@@ -1798,3 +1798,47 @@ body.not-super .only-super { display: none !important; }
   .qt-star { font-size: 40px; }
   .qt-show-bar { width: 48px; }
 }
+
+
+/* ============================================================
+   التحكم الكامل بالفورم: الرابط، QR، شريط الحفظ، الشروط
+   ============================================================ */
+.slug-status { min-height: 18px; font-size: 12.5px; color: var(--ink-muted); }
+.slug-status.is-ok { color: var(--emerald); font-weight: 600; }
+.slug-status.is-bad { color: var(--danger); font-weight: 600; }
+.slug-status.is-wait { color: var(--ink-muted); }
+
+.share-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.share-row .link-box { flex: 1 1 260px; min-width: 0; }
+.qr-card { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--gold-line); border-radius: var(--r-md); background: var(--white); }
+.qr-box { width: 132px; height: 132px; display: grid; place-items: center; font-size: 12px; color: var(--ink-muted); }
+.qr-box svg { width: 100%; height: 100%; display: block; }
+
+.save-bar {
+  position: sticky; bottom: 0; z-index: 6;
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+  padding: 14px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+  margin: 4px -4px -4px;
+  background: linear-gradient(0deg, #fff 82%, rgba(255, 255, 255, 0));
+  border-top: 1px solid var(--line);
+}
+.save-state { font-size: 13px; color: var(--ink-muted); }
+.save-bar.is-dirty .save-state { color: #8A6C10; font-weight: 600; }
+.save-bar.is-dirty .save-state::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-inline-end: 8px; border-radius: 50%; background: var(--gold-deep); }
+@media (max-width: 640px) {
+  .save-bar { margin-inline: -2px; }
+  .save-bar .btn { flex: 1 1 100%; justify-content: center; }
+  .save-state { flex: 1 1 100%; text-align: center; }
+}
+@media (min-width: 1280px) {
+  #tabSettings .settings-grid > .save-bar { grid-column: 1 / -1; }
+  #tabSettings .settings-grid > .share-field { grid-column: 1 / -1; }
+}
+
+.cond-box { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px dashed var(--gold-line); border-radius: var(--r-md); background: var(--gold-soft); }
+.cond-toggle { display: inline-flex; align-items: center; gap: 10px; min-height: 40px; font-weight: 600; font-size: 14px; }
+.cond-fields { display: flex; flex-direction: column; gap: 12px; }
+
+.q-item.is-dragging { opacity: .45; }
+.q-item.is-drop { border-color: var(--emerald); box-shadow: 0 0 0 2px var(--emerald-soft); }
+@media (hover: hover) and (pointer: fine) { .q-item[draggable="true"] { cursor: grab; } }

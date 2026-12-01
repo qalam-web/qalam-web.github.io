@@ -219,6 +219,40 @@
         <div class="panel-card">
           <div class="settings-grid">
 
+            <h3 class="set-section">الاسم والرابط</h3>
+
+            <div class="form-field">
+              <label class="form-label" for="setAdminName">اسم الفورم في اللوحة (يظهر في قائمة الفورمات وفي اسم ملف Excel)</label>
+              <input class="form-input" id="setAdminName" type="text" maxlength="80" placeholder="مثال: تسجيل الفرقة الثانية" />
+              <div class="set-hint">للاستخدام الداخلي فقط. الزائر يرى «عنوان الاستمارة» الموجود في نصوص الموقع.</div>
+            </div>
+
+            <div class="form-field">
+              <label class="form-label" for="setSlug">الرابط المختصر (Slug)</label>
+              <input class="form-input" id="setSlug" type="text" dir="ltr" maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="registration" />
+              <div class="slug-status" id="slugStatus" aria-live="polite"></div>
+              <div class="set-hint">حروف إنجليزية صغيرة وأرقام وشرطات. تغيير الرابط يُبطل الرابط القديم، فشارك الجديد بعد الحفظ.</div>
+            </div>
+
+            <div class="form-field share-field">
+              <label class="form-label">رابط الاستمارة للمشاركة</label>
+              <div class="share-row">
+                <div class="link-box">
+                  <span id="shareLink">—</span>
+                  <button class="icon-btn" id="btnCopyLink" type="button" title="نسخ الرابط">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 5.5A2.5 2.5 0 0012.5 3H6.5A2.5 2.5 0 004 5.5v6A2.5 2.5 0 006.5 14" stroke-linecap="round"/></svg>
+                  </button>
+                </div>
+                <div class="qr-card">
+                  <div class="qr-box" id="qrBox" aria-label="رمز QR لرابط الاستمارة"></div>
+                  <button class="btn btn--outline btn--sm" id="btnQrDownload" type="button">تنزيل QR</button>
+                </div>
+              </div>
+              <div class="set-hint">الرابط ورمز QR يتحدّثان تلقائيًا بعد حفظ الرابط الجديد.</div>
+            </div>
+
+            <div class="divider"></div>
+
             <div class="set-row">
               <div>
                 <div class="set-label">حالة الاستمارة</div>
@@ -304,6 +338,23 @@
                 <input class="form-input" id="setPhoneLabel" type="text" placeholder="رقم الهاتف" />
               </div>
             </div>
+            <div class="two-col">
+              <div class="form-field">
+                <label class="form-label" for="setNamePh">النص الإرشادي داخل حقل الاسم (placeholder)</label>
+                <input class="form-input" id="setNamePh" type="text" placeholder="اكتب الاسم رباعيًا" />
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="setPhonePh">النص الإرشادي داخل حقل الهاتف</label>
+                <input class="form-input" id="setPhonePh" type="text" dir="ltr" placeholder="01012345678" />
+              </div>
+            </div>
+            <div class="set-row">
+              <div>
+                <div class="set-label">إخفاء حقل رقم الهاتف</div>
+                <div class="set-hint">للاستبيانات العامة: لا يُسأل الزائر عن رقمه، ويُخفى العمود من الجدول وExcel والمعاينة، ولا تُطبَّق قواعد الهاتف.</div>
+              </div>
+              <label class="switch"><input type="checkbox" id="togHidePhone" /><span class="switch-track"></span></label>
+            </div>
             <div class="form-field">
               <label class="form-label" for="setThanks">رسالة الشكر بعد التسجيل</label>
               <textarea class="form-input" id="setThanks" placeholder="شكرًا لك، وصلت بياناتك وتم حفظها."></textarea>
@@ -327,21 +378,15 @@
               </div>
             </div>
 
-            <div>
-              <button class="btn btn--primary btn--sm" id="btnSaveSettings" type="button">حفظ الإعدادات</button>
+            <div class="form-field">
+              <label class="form-label" for="setWaTpl">قالب رسالة واتساب للمسجَّلين</label>
+              <textarea class="form-input" id="setWaTpl" placeholder="السلام عليكم {name}، شكرًا لتسجيلك في {form}."></textarea>
+              <div class="set-hint">يُستخدم في زر واتساب بجانب كل مسجَّل في الجدول. المتغيرات: <span class="code-inline">{name}</span> الاسم الكامل، <span class="code-inline">{first_name}</span> الاسم الأول، <span class="code-inline">{form}</span> عنوان الاستمارة. لكل فورم قالبه الخاص.</div>
             </div>
 
-            <div class="divider"></div>
-
-            <div class="form-field">
-              <label class="form-label">رابط الاستمارة للمشاركة</label>
-              <div class="link-box">
-                <span id="shareLink">—</span>
-                <button class="icon-btn" id="btnCopyLink" type="button" title="نسخ الرابط">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 5.5A2.5 2.5 0 0012.5 3H6.5A2.5 2.5 0 004 5.5v6A2.5 2.5 0 006.5 14" stroke-linecap="round"/></svg>
-                </button>
-              </div>
-              <div class="set-hint">أرسل هذا الرابط لمن تريد جمع بياناتهم.</div>
+            <div class="save-bar" id="saveBar">
+              <span class="save-state" id="saveState">كل التغييرات محفوظة</span>
+              <button class="btn btn--primary" id="btnSaveSettings" type="button">حفظ التغييرات</button>
             </div>
           </div>
         </div>
@@ -388,6 +433,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
   <script src="./config.js"></script>
   <script src="./qtypes.js"></script>
   <script src="./admin.js"></script>

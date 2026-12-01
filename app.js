@@ -273,7 +273,7 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
       if (!formRes.data) return { settings: null, questions: [] };
 
       const questionsRes = await c.from('form_questions')
-        .select('id,field_key,label,field_type,is_required,position,options,hint')
+        .select('id,field_key,label,field_type,is_required,position,options,hint,show_if')
         .eq('form_id', formRes.data.id)
         .eq('is_active', true)
         .order('position', { ascending: true });
@@ -521,6 +521,11 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
     input.name = question.id;
     input.setAttribute('aria-describedby', 'err_' + question.id);
     input.value = state.answers.get(question.id) || '';
+
+    const phName = String((state.settings && state.settings.name_placeholder) || '').trim();
+    const phPhone = String((state.settings && state.settings.phone_placeholder) || '').trim();
+    if (question.field_key === 'full_name' && phName) input.placeholder = phName;
+    if (question.field_key === 'phone' && phPhone) input.placeholder = phPhone;
 
     return input;
   }
@@ -815,6 +820,7 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
     const type = question.field_type || 'text';
     const clean = type === 'phone' ? normalizePhone(value) : (window.QT ? QT.normalize(question, value) : value);
     state.answers.set(question.id, clean);
+    recomputeQuestions();
 
     if (state.index < state.questions.length - 1) {
       state.index += 1;
@@ -828,6 +834,7 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
     if (state.submitting || state.index === 0) return;
     const question = state.questions[state.index];
     state.answers.set(question.id, readCurrent(question));
+    recomputeQuestions();
     state.index -= 1;
     renderStep(-1);
   }
@@ -836,11 +843,34 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
     return state.questions.find((q) => q.field_key === key);
   }
 
+  /** ظهور مشروط: السؤال يتبع إجابة سؤال سابق (يُتجاهل الشرط إن كان المصدر لاحقًا أو محذوفًا) */
+  function isShown(q, all) {
+    const c = q.show_if;
+    if (!c || !c.q) return true;
+    const si = all.findIndex((x) => x.id === c.q);
+    const mi = all.findIndex((x) => x.id === q.id);
+    if (si < 0 || si >= mi) return true;
+    const src = all[si];
+    if (!isShown(src, all)) return false;
+    const raw = String(state.answers.get(src.id) || '').trim();
+    const op = c.op || 'eq';
+    if (op === 'filled') return raw !== '';
+    const want = String(c.v == null ? '' : c.v).trim();
+    const vals = (window.QT && QT.kind(src) === 'checkbox') ? QT.splitMulti(raw) : [raw];
+    const hit = vals.some((x) => String(x).trim() === want);
+    return op === 'neq' ? !hit : hit;
+  }
+
+  function recomputeQuestions() {
+    const all = state.allQuestions || state.questions;
+    state.questions = all.filter((q) => isShown(q, all));
+  }
+
   async function submitAll() {
     if (state.submitting) return;
 
     const nameQ = systemQuestion('full_name') || state.questions[0];
-    const phoneQ = systemQuestion('phone') || state.questions[1] || state.questions[0];
+    const phoneQ = (state.settings && state.settings.hide_phone) ? null : (systemQuestion('phone') || state.questions[1] || state.questions[0]);
 
     const fullName = String(state.answers.get(nameQ && nameQ.id) || '').trim();
     const phone = normalizePhone(state.answers.get(phoneQ && phoneQ.id) || '');
@@ -1006,6 +1036,9 @@ const DEFAULT_FILE_TYPES = ['img', 'pdf', 'doc'];
       state.questions = (form.questions || [])
         .slice()
         .sort((a, b) => (a.position || 0) - (b.position || 0));
+      if (state.settings.hide_phone) state.questions = state.questions.filter((q) => q.field_key !== 'phone');
+      state.allQuestions = state.questions.slice();
+      recomputeQuestions();
 
       applyBranding();
 

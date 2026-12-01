@@ -74,6 +74,22 @@
   const FORM_KEY = 'ak_admin_current_form';
   const curForm = () => state.forms.find((f) => f.id === state.formId) || null;
   const formLink = (f) => new URL('./?f=' + encodeURIComponent((f || curForm() || {}).slug || ''), location.href).href;
+  const formName = (f) => { f = f || {}; return String(f.admin_name || '').trim() || f.form_title || f.slug || 'فورم'; };
+  const noPhone = () => !!(state.settings && state.settings.hide_phone);
+  function waDigits(phone) {
+    const p = String(phone || '').replace(/\D/g, '');
+    if (!p) return '';
+    return /^01\d{9}$/.test(p) ? '20' + p.slice(1) : p;
+  }
+  function waLink(sub) {
+    const d = waDigits(sub && sub.phone);
+    if (!d) return '';
+    const s = state.settings || {};
+    const tpl = String(s.wa_template || '').trim() || 'السلام عليكم {name}';
+    const name = String((sub && sub.full_name) || '');
+    const text = tpl.replace(/\{name\}/g, name).replace(/\{first_name\}/g, name.split(/\s+/)[0] || '').replace(/\{form\}/g, s.form_title || '');
+    return 'https://wa.me/' + d + '?text=' + encodeURIComponent(text);
+  }
   const safeFileName = (t) => String(t || 'فورم').trim().replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, '_').slice(0, 60) || 'فورم';
 
   /* ------------------------------------------------------------
@@ -106,11 +122,16 @@
     async deleteForm(id) {
       must(await client().from('forms').delete().eq('id', id));
     },
+    async slugTaken(slug, id) {
+      const r = must(await client().from('forms').select('id').eq('slug', slug).neq('id', id).limit(1));
+      return !!(r && r.length);
+    },
     async getSettings() {
       return must(await client().from('forms').select('*').eq('id', state.formId).maybeSingle()) || {};
     },
     async saveSettings(patch) {
-      must(await client().from('forms').update(Object.assign({ updated_at: new Date().toISOString() }, patch)).eq('id', state.formId));
+      const done = must(await client().from('forms').update(Object.assign({ updated_at: new Date().toISOString() }, patch)).eq('id', state.formId).select('id'));
+      if (!done || !done.length) throw new Error('ليست لديك صلاحية تعديل هذا الفورم.');
     },
     async listQuestions() {
       return must(await client().from('form_questions').select('*').eq('form_id', state.formId).order('position', { ascending: true })) || [];
@@ -119,7 +140,8 @@
       return must(await client().from('form_questions').insert(Object.assign({}, row, { form_id: state.formId })).select().single());
     },
     async updateQuestion(id, patch) {
-      must(await client().from('form_questions').update(patch).eq('id', id));
+      const done = must(await client().from('form_questions').update(patch).eq('id', id).select('id'));
+      if (!done || !done.length) throw new Error('ليست لديك صلاحية تعديل الأسئلة.');
     },
     async deleteQuestion(id) {
       must(await client().from('form_questions').delete().eq('id', id));
@@ -133,7 +155,8 @@
       return must(await client().from('submissions').select('*').eq('form_id', state.formId).order('created_at', { ascending: false })) || [];
     },
     async updateSubmission(id, patch) {
-      must(await client().from('submissions').update(Object.assign({ updated_at: new Date().toISOString() }, patch)).eq('id', id));
+      const done = must(await client().from('submissions').update(Object.assign({ updated_at: new Date().toISOString() }, patch)).eq('id', id).select('id'));
+      if (!done || !done.length) throw new Error('ليست لديك صلاحية تعديل بيانات المسجلين.');
     },
     async deleteSubmission(id) {
       must(await client().from('submissions').delete().eq('id', id));
@@ -251,6 +274,7 @@
 
   const demoDb = {
     async listForms() { return [Object.assign({ id: 'demo', slug: 'demo' }, demoStore.settings)]; },
+    async slugTaken() { return false; },
     async createForm() { throw new Error('وضع المعاينة'); },
     async deleteForm() { throw new Error('وضع المعاينة'); },
     async getSettings() { return Object.assign({ id: 'demo', slug: 'demo' }, demoStore.settings); },
@@ -486,7 +510,7 @@
     thCheck.appendChild(allBox);
     headRow.appendChild(thCheck);
 
-    ['#', 'التاريخ', 'الاسم الكامل', 'رقم الهاتف'].concat(cols.map((c) => c.label)).concat(['إجراءات'])
+    ['#', 'التاريخ', 'الاسم الكامل'].concat(noPhone() ? [] : ['رقم الهاتف']).concat(cols.map((c) => c.label)).concat(['إجراءات'])
       .forEach((label) => {
         const th = document.createElement('th');
         th.textContent = label;
@@ -535,7 +559,7 @@
       const phone = document.createElement('td');
       phone.className = 'cell-phone';
       phone.textContent = s.phone || '—';
-      tr.appendChild(phone);
+      if (!noPhone()) tr.appendChild(phone);
 
       cols.forEach((c) => {
         const td = document.createElement('td');
@@ -588,6 +612,18 @@
         abox.appendChild(eye);
       }
       abox.appendChild(edit);
+      const wl = waLink(s);
+      if (wl) {
+        const wa = document.createElement('a');
+        wa.className = 'icon-btn';
+        wa.href = wl;
+        wa.target = '_blank';
+        wa.rel = 'noopener noreferrer';
+        wa.title = 'مراسلة عبر واتساب';
+        wa.setAttribute('aria-label', 'مراسلة عبر واتساب');
+        wa.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20l1.2-4.1A8 8 0 118 18.8L4 20z" stroke-linejoin="round"/><path d="M9.2 9.2c.3 1.6 1.6 3.2 3.4 3.9l1.1-1 1.6.8c-.2.9-1 1.4-1.9 1.3-2.7-.4-5-2.7-5.4-5.4-.1-.9.4-1.7 1.3-1.9l.8 1.6-.9 1z" fill="currentColor" stroke="none"/></svg>';
+        abox.appendChild(wa);
+      }
       if (s.device_id) {
         const dev = document.createElement('button');
         dev.type = 'button';
@@ -680,6 +716,20 @@
       chipReq.textContent = q.is_required ? 'إلزامي' : 'اختياري';
       meta.appendChild(chipReq);
 
+      if (q.field_key === 'phone' && noPhone()) {
+        const chipNoPhone = document.createElement('span');
+        chipNoPhone.className = 'chip chip--danger';
+        chipNoPhone.textContent = 'مخفي: الفورم بدون هاتف';
+        meta.appendChild(chipNoPhone);
+        item.classList.add('is-hidden-q');
+      }
+      if (q.show_if && q.show_if.q) {
+        const chipCond = document.createElement('span');
+        chipCond.className = 'chip chip--muted';
+        chipCond.textContent = 'ظهور مشروط';
+        meta.appendChild(chipCond);
+      }
+
       if (window.QT && QT.hasOptions(qType(q)) && QT.options(q).length) {
         const chipOpts = document.createElement('span');
         chipOpts.className = 'chip chip--muted';
@@ -749,6 +799,7 @@
       item.appendChild(order);
       item.appendChild(body);
       item.appendChild(actions);
+      attachDrag(item, index);
       list.appendChild(item);
     });
   }
@@ -800,7 +851,102 @@
     el('setPhoneLabel').value = (pq && pq.label) || '';
 
     el('shareLink').textContent = formLink();
+    el('setAdminName').value = s.admin_name || '';
+    el('setSlug').value = s.slug || '';
+    el('togHidePhone').checked = Boolean(s.hide_phone);
+    el('setNamePh').value = s.name_placeholder || '';
+    el('setPhonePh').value = s.phone_placeholder || '';
+    el('setWaTpl').value = s.wa_template || '';
+    setSlugStatus('', '');
+    renderQr();
+    setDirty(false);
     renderFormBar();
+  }
+
+  /* ---- الرابط المختصر ورمز QR وزر الحفظ الثابت ---- */
+
+  let slugTimer = null;
+  let slugSeq = 0;
+
+  function slugValid(v) { return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(v) && v.length <= 60; }
+
+  function setSlugStatus(kind, msg) {
+    const n = el('slugStatus');
+    n.textContent = msg;
+    n.className = 'slug-status' + (kind ? ' is-' + kind : '');
+  }
+
+  async function checkSlug() {
+    const v = el('setSlug').value.trim().toLowerCase();
+    const cur = (curForm() || {}).slug;
+    if (!v) { setSlugStatus('bad', 'الرابط المختصر مطلوب.'); return false; }
+    if (!slugValid(v)) { setSlugStatus('bad', 'حروف إنجليزية صغيرة وأرقام وشرطات فقط، بدون مسافات (حتى ٦٠ حرفًا).'); return false; }
+    if (v === cur) { setSlugStatus('ok', 'هذا هو الرابط الحالي.'); return true; }
+    const seq = ++slugSeq;
+    setSlugStatus('wait', 'جارٍ التحقق…');
+    try {
+      const taken = await db.slugTaken(v, state.formId);
+      if (seq !== slugSeq) return null;
+      if (taken) { setSlugStatus('bad', 'هذا الرابط مستخدم لفورم آخر.'); return false; }
+      setSlugStatus('ok', 'الرابط متاح.');
+      return true;
+    } catch (_) {
+      if (seq === slugSeq) setSlugStatus('bad', 'تعذّر التحقق الآن، حاول مرة أخرى.');
+      return false;
+    }
+  }
+
+  function setDirty(v) {
+    el('saveBar').classList.toggle('is-dirty', v);
+    el('saveState').textContent = v ? 'لديك تعديلات غير محفوظة' : 'كل التغييرات محفوظة';
+  }
+
+  function qrMatrix(text) {
+    if (!window.qrcode) return null;
+    const qr = window.qrcode(0, 'M');
+    qr.addData(text);
+    qr.make();
+    return qr;
+  }
+
+  function renderQr() {
+    const box = el('qrBox');
+    box.textContent = '';
+    const qr = qrMatrix(formLink());
+    if (!qr) { box.textContent = 'تعذّر تحميل مكتبة QR'; return; }
+    const n = qr.getModuleCount();
+    const m = 2;
+    let d = '';
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += 'M' + (c + m) + ' ' + (r + m) + 'h1v1h-1z';
+    const size = n + m * 2;
+    box.innerHTML = '<svg viewBox="0 0 ' + size + ' ' + size + '" shape-rendering="crispEdges" role="img"><rect width="' + size + '" height="' + size + '" fill="#fff"/><path d="' + d + '" fill="#18181B"/></svg>';
+  }
+
+  function downloadQr() {
+    const qr = qrMatrix(formLink());
+    if (!qr) { toast('تعذّر تحميل مكتبة QR.', true); return; }
+    const n = qr.getModuleCount();
+    const m = 3;
+    const cell = Math.max(6, Math.floor(1000 / (n + m * 2)));
+    const size = (n + m * 2) * cell;
+    const cv = document.createElement('canvas');
+    cv.width = size;
+    cv.height = size;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = '#18181B';
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) ctx.fillRect((c + m) * cell, (r + m) * cell, cell, cell);
+    cv.toBlob((blob) => {
+      if (!blob) return;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'qr-' + ((curForm() || {}).slug || 'form') + '.png';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    }, 'image/png');
   }
 
   function renderAll() {
@@ -870,7 +1016,7 @@
       const main = document.createElement('button');
       main.type = 'button';
       main.className = 'chip-main';
-      main.textContent = f.form_title || f.slug;
+      main.textContent = formName(f);
       main.addEventListener('click', () => selectForm(f.id));
       const copy = document.createElement('button');
       copy.type = 'button';
@@ -981,7 +1127,7 @@
     const p = document.createElement('p');
     p.className = 'card-text';
     p.style.marginTop = '0';
-    p.textContent = 'سيُحذف الفورم «' + (f.form_title || f.slug) + '» نهائيًا مع أسئلته وكل مسجليه (' + toAr(state.submissions.length) + ' سجلًا) ولا يمكن التراجع. صدّر نسخة Excel أولًا إن احتجت. للتأكيد اكتب كلمة: حذف';
+    p.textContent = 'سيُحذف الفورم «' + formName(f) + '» نهائيًا مع أسئلته وكل مسجليه (' + toAr(state.submissions.length) + ' سجلًا) ولا يمكن التراجع. صدّر نسخة Excel أولًا إن احتجت. للتأكيد اكتب كلمة: حذف';
     body.appendChild(p);
     const input = makeInput('input', 'form-input', 'text');
     input.placeholder = 'حذف';
@@ -1193,7 +1339,7 @@
       'h1{font-size:24px;margin:0 0 4px;color:#065F46}.meta{color:#71717A;font-size:13px;margin-bottom:18px;border-bottom:2px solid #D4AF37;padding-bottom:12px}' +
       '.row{padding:10px 0;border-bottom:1px solid #eee;break-inside:avoid}.q{font-size:12px;color:#71717A;margin-bottom:3px}.a{font-size:15px;white-space:pre-wrap}' +
       'img{display:block;max-width:100%;max-height:340px;margin:6px 0;border-radius:8px}a{color:#065F46}</style></head><body>' +
-      '<h1>' + esc(sub.full_name) + '</h1><div class="meta">' + esc(f.form_title || '') + ' · ' + esc(sub.phone) + ' · ' + esc(fmtDate(sub.created_at)) + '</div>' + rows +
+      '<h1>' + esc(sub.full_name) + '</h1><div class="meta">' + esc(f.form_title || '') + (noPhone() ? '' : ' · ' + esc(sub.phone)) + ' · ' + esc(fmtDate(sub.created_at)) + '</div>' + rows +
       '</body></html>');
     w.document.close();
     setTimeout(() => { try { w.focus(); w.print(); } catch (_) { /* ignore */ } }, 700);
@@ -1240,7 +1386,17 @@
       const dt = document.createElement('span');
       dt.className = 'pv-date';
       dt.textContent = fmtDate(sub.created_at);
-      meta.appendChild(ph);
+      if (!noPhone()) meta.appendChild(ph);
+      const pvWa = waLink(sub);
+      if (pvWa) {
+        const waA = document.createElement('a');
+        waA.className = 'pv-phone';
+        waA.href = pvWa;
+        waA.target = '_blank';
+        waA.rel = 'noopener noreferrer';
+        waA.textContent = 'مراسلة واتساب';
+        meta.appendChild(waA);
+      }
       meta.appendChild(dt);
       who.appendChild(meta);
       const x = document.createElement('button');
@@ -1580,6 +1736,100 @@
     reqRow.appendChild(reqSwitch);
     body.appendChild(reqRow);
 
+    /* شرط الظهور (اختياري): يظهر السؤال فقط إذا طابقت إجابة سؤال سابق شرطًا */
+    let showIfGet = () => null;
+    if (!isSystem) {
+      const myIdx = isNew ? state.questions.length : state.questions.findIndex((x) => x.id === q.id);
+      const earlier = state.questions.slice(0, Math.max(0, myIdx))
+        .filter((x) => SYSTEM_KEYS.indexOf(x.field_key) === -1 && qType(x) !== 'file');
+      const curCond = q.show_if && q.show_if.q && earlier.some((x) => x.id === q.show_if.q) ? q.show_if : null;
+
+      const condBox = document.createElement('div');
+      condBox.className = 'cond-box';
+      const condRow = document.createElement('label');
+      condRow.className = 'cond-toggle';
+      const condCb = document.createElement('input');
+      condCb.type = 'checkbox';
+      condCb.checked = Boolean(curCond);
+      condCb.disabled = !earlier.length;
+      const condTxt = document.createElement('span');
+      condTxt.textContent = 'إظهار هذا السؤال بشرط (اختياري)';
+      condRow.appendChild(condCb);
+      condRow.appendChild(condTxt);
+      condBox.appendChild(condRow);
+
+      const condHint = document.createElement('div');
+      condHint.className = 'set-hint';
+      condHint.textContent = earlier.length
+        ? 'مثال: يظهر سؤال «ما اسم الشركة؟» فقط إذا كانت إجابة «هل تعمل؟» تساوي «نعم». الشرط يعتمد على الأسئلة التي قبل هذا السؤال في الترتيب.'
+        : 'أضف سؤالًا قبل هذا السؤال في الترتيب لتتمكن من ربط شرط به.';
+      condBox.appendChild(condHint);
+
+      const condFields = document.createElement('div');
+      condFields.className = 'cond-fields';
+      const srcSel = makeInput('select', 'form-input');
+      earlier.forEach((x) => {
+        const o = document.createElement('option');
+        o.value = x.id;
+        o.textContent = x.label || 'سؤال';
+        srcSel.appendChild(o);
+      });
+      if (curCond) srcSel.value = curCond.q;
+      const opSel = makeInput('select', 'form-input');
+      [['eq', 'تساوي'], ['neq', 'لا تساوي'], ['filled', 'تمت الإجابة عنه']].forEach((p) => {
+        const o = document.createElement('option');
+        o.value = p[0];
+        o.textContent = p[1];
+        opSel.appendChild(o);
+      });
+      if (curCond) opSel.value = curCond.op || 'eq';
+      const valHost = document.createElement('div');
+      let valCtl = null;
+      const buildVal = () => {
+        const src = earlier.find((x) => x.id === srcSel.value);
+        const opts = src && window.QT && QT.hasOptions(qType(src)) ? QT.options(src) : [];
+        const prev = valCtl ? valCtl.value : (curCond && curCond.v != null ? String(curCond.v) : '');
+        valHost.innerHTML = '';
+        if (opts.length) {
+          valCtl = makeInput('select', 'form-input');
+          opts.forEach((t) => {
+            const o = document.createElement('option');
+            o.value = t;
+            o.textContent = t;
+            valCtl.appendChild(o);
+          });
+          if (prev && opts.indexOf(prev) !== -1) valCtl.value = prev;
+        } else {
+          valCtl = makeInput('input', 'form-input', 'text');
+          valCtl.placeholder = 'القيمة المطلوبة';
+          valCtl.value = prev;
+        }
+        valHost.appendChild(valCtl);
+      };
+      buildVal();
+      const syncCond = () => {
+        condFields.classList.toggle('hidden', !condCb.checked);
+        valHost.classList.toggle('hidden', opSel.value === 'filled');
+      };
+      srcSel.addEventListener('change', () => { valCtl = null; buildVal(); });
+      opSel.addEventListener('change', syncCond);
+      condCb.addEventListener('change', syncCond);
+      condFields.appendChild(makeField('السؤال السابق', srcSel));
+      condFields.appendChild(makeField('الشرط', opSel));
+      condFields.appendChild(valHost);
+      condBox.appendChild(condFields);
+      syncCond();
+      body.appendChild(condBox);
+
+      showIfGet = () => {
+        if (!condCb.checked || !srcSel.value) return null;
+        const op = opSel.value;
+        const v = op === 'filled' ? '' : String(valCtl.value || '').trim();
+        if (op !== 'filled' && !v) return false;
+        return { q: srcSel.value, op, v };
+      };
+    }
+
     /* معاينة حية للسؤال أثناء التعديل */
     const prevBox = document.createElement('div');
     prevBox.className = 'qt-preview-box';
@@ -1664,6 +1914,11 @@
               return;
             }
 
+            const showIfVal = showIfGet();
+            if (showIfVal === false) {
+              toast('اكتب القيمة المطلوبة في شرط الظهور.', true);
+              return;
+            }
             const type = isSystem ? qType(q) : typeSelect.value;
             let fileOpt = '__file__';
             if (type === 'file') {
@@ -1709,10 +1964,11 @@
                   hint: hintInput.value.trim(),
                   position: maxPos + 1,
                   is_active: true,
-                  field_key: null
+                  field_key: null,
+                  show_if: showIfVal
                 });
               } else {
-                await db.updateQuestion(q.id, { label, field_type: dbType, options, is_required: reqInput.checked, hint: hintInput.value.trim() });
+                await db.updateQuestion(q.id, Object.assign({ label, field_type: dbType, options, is_required: reqInput.checked, hint: hintInput.value.trim() }, isSystem ? {} : { show_if: showIfVal }));
               }
 
               closeModal();
@@ -1727,6 +1983,51 @@
         }
       ]
     });
+  }
+
+  let dragFrom = null;
+  function attachDrag(item, index) {
+    if (!window.matchMedia || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+    item.draggable = true;
+    item.addEventListener('dragstart', (e) => {
+      dragFrom = index;
+      item.classList.add('is-dragging');
+      try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(index)); } catch (_) { /* ignore */ }
+    });
+    item.addEventListener('dragend', () => {
+      dragFrom = null;
+      item.classList.remove('is-dragging');
+      document.querySelectorAll('.q-item.is-drop').forEach((x) => x.classList.remove('is-drop'));
+    });
+    item.addEventListener('dragover', (e) => {
+      if (dragFrom === null) return;
+      e.preventDefault();
+      item.classList.add('is-drop');
+    });
+    item.addEventListener('dragleave', () => item.classList.remove('is-drop'));
+    item.addEventListener('drop', (e) => {
+      e.preventDefault();
+      item.classList.remove('is-drop');
+      const from = dragFrom;
+      dragFrom = null;
+      if (from === null || from === index) return;
+      moveQuestionTo(from, index);
+    });
+  }
+
+  async function moveQuestionTo(from, to) {
+    const arr = state.questions.slice();
+    const moved = arr.splice(from, 1)[0];
+    arr.splice(to, 0, moved);
+    state.questions = arr;
+    renderQuestions();
+    try {
+      await db.updatePositions(arr.map((item, i) => [item.id, i]));
+      await loadAll();
+      toast('تم تغيير الترتيب.');
+    } catch (error) {
+      toast('تعذّر تغيير الترتيب.', true);
+    }
   }
 
   async function moveQuestion(index, direction) {
@@ -1817,7 +2118,7 @@
     const phoneInput = makeInput('input', 'form-input', 'tel');
     phoneInput.dir = 'ltr';
     phoneInput.value = submission.phone || '';
-    body.appendChild(makeField((phoneQ && phoneQ.label) || 'رقم الهاتف', phoneInput));
+    if (!noPhone()) body.appendChild(makeField((phoneQ && phoneQ.label) || 'رقم الهاتف', phoneInput));
 
     const cols = dynamicColumns();
     const inputs = [];
@@ -1887,7 +2188,7 @@
           className: 'btn--primary',
           onClick: async (btn) => {
             const phone = String(phoneInput.value || '').replace(/[\s\u00A0\u200e\u200f\-().]/g, '').trim();
-            if (!phone) {
+            if (!phone && !noPhone()) {
               toast('رقم الهاتف مطلوب.', true);
               phoneInput.focus();
               return;
@@ -2083,7 +2384,7 @@
 
   function xlsxName() {
     const f = curForm() || {};
-    return 'بيانات_' + safeFileName(f.form_title || f.slug) + '_عبدالله_خميس.xlsx';
+    return 'بيانات_' + safeFileName(formName(f)) + '_عبدالله_خميس.xlsx';
   }
 
   function exportExcel() {
@@ -2096,7 +2397,7 @@
       { key: '__date', label: 'تاريخ ووقت التسجيل' },
       { key: '__name', label: 'الاسم الكامل' },
       { key: '__phone', label: 'رقم الهاتف' }
-    ].concat(dynamicColumns().map((c) => ({ key: c.id, label: c.label })));
+    ].concat(dynamicColumns().map((c) => ({ key: c.id, label: c.label }))).filter((c) => !(noPhone() && c.key === '__phone'));
 
     const body = document.createElement('div');
     const list = document.createElement('div');
@@ -2470,7 +2771,7 @@
       formChecks.push(cb);
       l.appendChild(cb);
       const s = document.createElement('span');
-      s.textContent = f.form_title || f.slug;
+      s.textContent = formName(f);
       l.appendChild(s);
       formList.appendChild(l);
     });
@@ -2619,6 +2920,20 @@
     searchTimer = setTimeout(renderTable, 140);
   });
 
+  el('btnQrDownload').addEventListener('click', downloadQr);
+
+  function onSettingsEdit(event) {
+    const t = event.target;
+    if (!t || t.id === 'toggleOpen') return;
+    if (t.id === 'setSlug') {
+      clearTimeout(slugTimer);
+      slugTimer = setTimeout(checkSlug, 350);
+    }
+    setDirty(true);
+  }
+  el('tabSettings').addEventListener('input', onSettingsEdit);
+  el('tabSettings').addEventListener('change', onSettingsEdit);
+
   el('btnCopyLink').addEventListener('click', async () => {
     const link = formLink();
     try {
@@ -2634,7 +2949,8 @@
     try {
       await db.saveSettings({ is_open: isOpen });
       state.settings.is_open = isOpen;
-      renderSettings();
+      el('openStateHint').textContent = isOpen ? 'مفتوحة — يستقبل الزوار البيانات الآن.' : 'مغلقة — تظهر للزوار رسالة الإغلاق أدناه.';
+      el('toggleOpenText').textContent = isOpen ? 'مفتوحة' : 'مغلقة';
       toast(isOpen ? 'الاستمارة مفتوحة الآن.' : 'تم إغلاق الاستمارة أمام الزوار.');
     } catch (error) {
       event.target.checked = !isOpen;
@@ -2662,6 +2978,14 @@
       return;
     }
 
+    const slugVal = el('setSlug').value.trim().toLowerCase();
+    const slugOk = await checkSlug();
+    if (slugOk !== true) {
+      toast(slugOk === null ? 'جارٍ التحقق من الرابط، أعد المحاولة.' : 'عدّل الرابط المختصر أولًا.', true);
+      el('setSlug').focus();
+      return;
+    }
+
     btn.disabled = true;
     try {
       await db.saveSettings({
@@ -2679,7 +3003,13 @@
         close_at: closeAt,
         block_dup_phone: el('togDupPhone').checked,
         block_dup_device: el('togDupDevice').checked,
-        phone_format: el('phoneFormat').value
+        phone_format: el('phoneFormat').value,
+        admin_name: el('setAdminName').value.trim(),
+        slug: slugVal,
+        hide_phone: el('togHidePhone').checked,
+        name_placeholder: el('setNamePh').value.trim(),
+        phone_placeholder: el('setPhonePh').value.trim(),
+        wa_template: el('setWaTpl').value.trim()
       });
 
       const nq = systemQuestion('full_name');
@@ -2690,9 +3020,10 @@
       if (pq && pl && pl !== pq.label) await db.updateQuestion(pq.id, { label: pl });
 
       await loadAll();
-      toast('تم حفظ الإعدادات.');
+      toast('تم حفظ التغييرات بنجاح.');
     } catch (error) {
-      toast('تعذّر الحفظ: ' + ((error && error.message) || ''), true);
+      const em = String((error && error.message) || '') + String((error && error.code) || '');
+      toast(/23505|forms_slug_key|duplicate/i.test(em) ? 'هذا الرابط المختصر مستخدم لفورم آخر.' : 'تعذّر الحفظ: ' + ((error && error.message) || ''), true);
     } finally {
       btn.disabled = false;
     }
