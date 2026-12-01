@@ -45,7 +45,7 @@
   }
 
   function isValidPhone(phone) {
-    // ١٢ رقمًا إنجليزية بالضبط، ولا يبدأ بـ 01 (صيغة كود الدولة)
+    // ١٢ رقمًا إنجليزية بالضبط، ولا يبدأ بـ 01
     return /^(?!01)[0-9]{12}$/.test(phone);
   }
 
@@ -255,7 +255,7 @@
         input.type = 'tel';
         input.inputMode = 'tel';
         input.autocomplete = 'tel';
-        input.placeholder = '201012345678';
+        input.placeholder = '123456789012';
         input.classList.add('is-ltr');
         input.maxLength = 16;
         input.dir = 'ltr';
@@ -343,7 +343,7 @@
         return false;
       }
       if (!isValidPhone(normalizePhone(rawPhone))) {
-        showFieldError(question, 'رقم الهاتف لازم يكون ١٢ رقمًا باللغة الإنجليزية ويبدأ بكود الدولة (مثال: 201012345678)، ومن غير 01 في البداية.');
+        showFieldError(question, 'رقم الهاتف لازم يكون ١٢ رقمًا بالأرقام الإنجليزية، ولا يبدأ بـ 01.');
         return false;
       }
     }
