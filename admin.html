@@ -111,6 +111,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.4 1.4M16.6 16.6L18 18M18 6l-1.4 1.4M7.4 16.6L6 18" stroke-linecap="round"/></svg>
           الإعدادات
         </button>
+        <button class="nav-btn" data-tab="security" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="10.5" width="14" height="9.5" rx="2.4"/><path d="M8.2 10.5V8a3.8 3.8 0 017.6 0v2.5" stroke-linecap="round"/></svg>
+          المشرفون والأمان
+        </button>
       </nav>
 
       <div class="rail-spacer"></div>
@@ -148,9 +152,21 @@
             <div class="stat-label">تسجيلات اليوم</div>
           </div>
           <div class="stat-card">
-            <div class="stat-num" id="statWeek">٠</div>
-            <div class="stat-label">آخر ٧ أيام</div>
+            <div class="stat-num stat-num--sm" id="statLast">—</div>
+            <div class="stat-label">آخر تسجيل</div>
           </div>
+          <div class="stat-card">
+            <div class="stat-num" id="statRemain">∞</div>
+            <div class="stat-label" id="statRemainLabel">المقاعد المتبقية</div>
+          </div>
+        </div>
+
+        <div class="cap-card" id="capCard">
+          <div class="cap-head">
+            <span class="set-label">نسبة الامتلاء</span>
+            <span class="cap-text" id="capText">بدون حد أقصى</span>
+          </div>
+          <div class="cap-track"><div class="cap-fill" id="capFill"></div></div>
         </div>
 
         <div class="panel-card">
@@ -159,6 +175,9 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4" stroke-linecap="round"/></svg>
               <input id="searchInput" type="search" placeholder="ابحث بالاسم أو الرقم أو أي إجابة…" />
             </div>
+            <button class="btn btn--outline btn--sm" id="btnAddSubmission" type="button">+ إضافة مسجّل</button>
+            <button class="btn btn--danger btn--sm hidden" id="btnBulkDelete" type="button">حذف المحدد (<span id="bulkCount">٠</span>)</button>
+            <button class="btn btn--ghost btn--sm" id="btnReset" type="button">تصفير الجدول</button>
             <button class="icon-btn" id="btnRefresh" type="button" title="تحديث">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20 11a8 8 0 10-2.3 6" stroke-linecap="round"/><path d="M20 5v6h-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
@@ -185,6 +204,7 @@
       <section id="tabSettings" class="tab-panel hidden">
         <div class="panel-card">
           <div class="settings-grid">
+
             <div class="set-row">
               <div>
                 <div class="set-label">حالة الاستمارة</div>
@@ -198,20 +218,99 @@
             </div>
 
             <div class="divider"></div>
+            <h3 class="set-section">السعة والجدولة التلقائية</h3>
+
+            <div class="form-field">
+              <label class="form-label" for="capMax">الحد الأقصى للمسجلين (اتركه فارغًا لعدم التحديد)</label>
+              <input class="form-input" id="capMax" type="number" min="1" inputmode="numeric" dir="ltr" placeholder="مثال: 200" />
+              <div class="set-hint">عند الوصول إليه تُغلق الاستمارة تلقائيًا وتظهر رسالة اكتمال العدد.</div>
+            </div>
+
+            <div class="two-col">
+              <div class="form-field">
+                <label class="form-label" for="openAt">يفتح تلقائيًا في</label>
+                <input class="form-input" id="openAt" type="datetime-local" dir="ltr" />
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="closeAt">يُغلق تلقائيًا في</label>
+                <input class="form-input" id="closeAt" type="datetime-local" dir="ltr" />
+              </div>
+            </div>
+            <div class="set-hint" style="margin-top:-6px">بتوقيت جهازك. اترك الخانة فارغة لإلغاء الموعد. يجب أن يكون مفتاح «حالة الاستمارة» مفعّلًا لتعمل الجدولة.</div>
+
+            <div class="divider"></div>
+            <h3 class="set-section">منع التكرار وصيغة الهاتف</h3>
+
+            <div class="set-row">
+              <div>
+                <div class="set-label">منع تكرار رقم الهاتف</div>
+                <div class="set-hint">يرفض تسجيل رقم موجود مسبقًا.</div>
+              </div>
+              <label class="switch"><input type="checkbox" id="togDupPhone" /><span class="switch-track"></span></label>
+            </div>
+
+            <div class="set-row">
+              <div>
+                <div class="set-label">منع تكرار الجهاز</div>
+                <div class="set-hint">على أفضل جهد: يعتمد على المتصفح، ويمكن تجاوزه بمتصفح آخر أو وضع التصفح الخاص.</div>
+              </div>
+              <label class="switch"><input type="checkbox" id="togDupDevice" /><span class="switch-track"></span></label>
+            </div>
+
+            <div class="form-field">
+              <label class="form-label" for="phoneFormat">صيغة رقم الهاتف المقبولة</label>
+              <select class="form-input" id="phoneFormat">
+                <option value="eg11">رقم مصري: ١١ رقمًا إنجليزيًا ويبدأ بـ 01 (الافتراضي)</option>
+                <option value="intl12">١٢ رقمًا إنجليزيًا ولا يبدأ بـ 01</option>
+              </select>
+            </div>
+
+            <div class="divider"></div>
+            <h3 class="set-section">نصوص الموقع</h3>
 
             <div class="form-field">
               <label class="form-label" for="setTitle">عنوان الاستمارة</label>
               <input class="form-input" id="setTitle" type="text" placeholder="استمارة التسجيل" />
             </div>
-
             <div class="form-field">
-              <label class="form-label" for="setSubtitle">وصف مختصر يظهر أعلى الاستمارة</label>
-              <input class="form-input" id="setSubtitle" type="text" placeholder="سؤال واحد في كل خطوة، أقل من دقيقة." />
+              <label class="form-label" for="setSubtitle">الوصف</label>
+              <textarea class="form-input" id="setSubtitle" placeholder="وصف مختصر يظهر في صفحة الترحيب"></textarea>
             </div>
-
             <div class="form-field">
-              <label class="form-label" for="setClosed">رسالة الإغلاق التي تظهر للزائر</label>
+              <label class="form-label" for="setStartBtn">نص زر البدء</label>
+              <input class="form-input" id="setStartBtn" type="text" placeholder="ابدأ الآن" />
+            </div>
+            <div class="two-col">
+              <div class="form-field">
+                <label class="form-label" for="setNameLabel">عنوان حقل الاسم</label>
+                <input class="form-input" id="setNameLabel" type="text" placeholder="الاسم الكامل" />
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="setPhoneLabel">عنوان حقل الهاتف</label>
+                <input class="form-input" id="setPhoneLabel" type="text" placeholder="رقم الهاتف" />
+              </div>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="setThanks">رسالة الشكر بعد التسجيل</label>
+              <textarea class="form-input" id="setThanks" placeholder="شكرًا لك، وصلت بياناتك وتم حفظها."></textarea>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="setClosed">رسالة الإغلاق اليدوي</label>
               <textarea class="form-input" id="setClosed" placeholder="نعتذر، استقبال البيانات متوقف مؤقتًا."></textarea>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="setFooter">نص الذيل (أسفل الصفحة، اتركه فارغًا للنص الافتراضي)</label>
+              <input class="form-input" id="setFooter" type="text" placeholder="تصميم وإشراف: عبدالله خميس" />
+            </div>
+            <div class="two-col">
+              <div class="form-field">
+                <label class="form-label" for="setLinkText">نص زر الرابط الخارجي بعد التسجيل (اختياري)</label>
+                <input class="form-input" id="setLinkText" type="text" placeholder="انضم إلى مجموعة واتساب" />
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="setLinkUrl">الرابط (يبدأ بـ https://)</label>
+                <input class="form-input" id="setLinkUrl" type="url" dir="ltr" placeholder="https://chat.whatsapp.com/..." />
+              </div>
             </div>
 
             <div>
@@ -230,6 +329,41 @@
               </div>
               <div class="set-hint">أرسل هذا الرابط لمن تريد جمع بياناتهم.</div>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- المشرفون والأمان -->
+      <section id="tabSecurity" class="tab-panel hidden">
+        <div class="panel-card">
+          <div class="settings-grid">
+            <h3 class="set-section">تغيير كلمة المرور</h3>
+            <div class="form-field">
+              <label class="form-label" for="pwNew">كلمة المرور الجديدة (٨ أحرف على الأقل)</label>
+              <input class="form-input" id="pwNew" type="password" dir="ltr" autocomplete="new-password" />
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="pwNew2">تأكيد كلمة المرور</label>
+              <input class="form-input" id="pwNew2" type="password" dir="ltr" autocomplete="new-password" />
+            </div>
+            <div><button class="btn btn--primary btn--sm" id="btnChangePw" type="button">تغيير كلمة المرور</button></div>
+
+            <div class="divider"></div>
+            <h3 class="set-section">المشرفون</h3>
+            <div class="q-list" id="adminList"></div>
+
+            <div class="two-col">
+              <div class="form-field">
+                <label class="form-label" for="adminEmail">بريد مشرف جديد</label>
+                <input class="form-input" id="adminEmail" type="email" dir="ltr" autocomplete="off" placeholder="name@example.com" />
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="adminPw">كلمة مرور المشرف الجديد</label>
+                <input class="form-input" id="adminPw" type="password" dir="ltr" autocomplete="new-password" />
+              </div>
+            </div>
+            <div class="set-hint" style="margin-top:-6px">إن كان للبريد حساب سابق يكفي إضافته، وتُهمَل كلمة المرور.</div>
+            <div><button class="btn btn--outline btn--sm" id="btnAddAdmin" type="button">+ إضافة مشرف</button></div>
           </div>
         </div>
       </section>
