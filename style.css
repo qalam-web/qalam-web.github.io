@@ -1842,3 +1842,6 @@ body.not-super .only-super { display: none !important; }
 .q-item.is-dragging { opacity: .45; }
 .q-item.is-drop { border-color: var(--emerald); box-shadow: 0 0 0 2px var(--emerald-soft); }
 @media (hover: hover) and (pointer: fine) { .q-item[draggable="true"] { cursor: grab; } }
+
+/* sticky save bar: card must not clip sticky children */
+#tabSettings .panel-card{overflow:visible}
