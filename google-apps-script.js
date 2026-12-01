@@ -11,6 +11,15 @@
  *   SUPABASE_URL       https://YOUR-PROJECT-REF.supabase.co
  *   SUPABASE_ANON_KEY  the publishable/anon key (used only to check that the form slug exists)
  *
+ * Where files are saved: in the Google Drive of the account that owns the deployment (My Drive),
+ * inside the folder ROOT_FOLDER_NAME, in one sub-folder per form slug (created automatically):
+ *   My Drive / ROOT_FOLDER_NAME / <form-slug> / <file name>
+ * The folders themselves are private (not shared). Sharing is applied per file in doPost:
+ * every uploaded file is set to "Anyone with the link can view" (ANYONE_WITH_LINK, VIEW) so the
+ * admin dashboard can preview and download it with the link stored in the submission.
+ * Nobody can edit the files through that link. To make files private instead, remove the
+ * file.setSharing(...) line (the dashboard previews would then work only for the Drive owner).
+ *
  * Limits enforced here: max 15 MB per file, file type allowlist (extension + MIME + magic bytes),
  * 300 files and 1 GB per day.
  */
