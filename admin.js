@@ -2068,7 +2068,7 @@
     if (!isSystem) {
       const myIdx = isNew ? state.questions.length : state.questions.findIndex((x) => x.id === q.id);
       const earlier = state.questions.slice(0, Math.max(0, myIdx))
-        .filter((x) => SYSTEM_KEYS.indexOf(x.field_key) === -1 && qType(x) !== 'file');
+        .filter((x) => qType(x) !== 'file');
       const curCond = q.show_if && q.show_if.q && earlier.some((x) => x.id === q.show_if.q) ? q.show_if : null;
 
       const condBox = document.createElement('div');
@@ -2090,7 +2090,7 @@
       condHint.className = 'set-hint';
       condHint.textContent = earlier.length
         ? 'مثال: يظهر سؤال «ما اسم الشركة؟» فقط إذا كانت إجابة «هل تعمل؟» تساوي «نعم». الشرط يعتمد على الأسئلة التي قبل هذا السؤال في الترتيب.'
-        : 'الشرط يحتاج سؤالًا آخر قبل هذا السؤال في الترتيب (الاسم ورقم الهاتف لا يصلحان للشرط). أضف سؤالًا قبله، ثم ارجع لهذا السؤال لتفعيل الشرط.';
+        : 'الشرط يحتاج سؤالًا آخر قبل هذا السؤال في الترتيب.';
       condBox.appendChild(condHint);
 
       const condFields = document.createElement('div');
