@@ -2079,6 +2079,7 @@
       condCb.type = 'checkbox';
       condCb.checked = Boolean(curCond);
       condCb.disabled = !earlier.length;
+      if (!earlier.length) condRow.classList.add('is-disabled');
       const condTxt = document.createElement('span');
       condTxt.textContent = 'إظهار هذا السؤال بشرط (اختياري)';
       condRow.appendChild(condCb);
@@ -2089,7 +2090,7 @@
       condHint.className = 'set-hint';
       condHint.textContent = earlier.length
         ? 'مثال: يظهر سؤال «ما اسم الشركة؟» فقط إذا كانت إجابة «هل تعمل؟» تساوي «نعم». الشرط يعتمد على الأسئلة التي قبل هذا السؤال في الترتيب.'
-        : 'أضف سؤالًا قبل هذا السؤال في الترتيب لتتمكن من ربط شرط به.';
+        : 'الشرط يحتاج سؤالًا آخر قبل هذا السؤال في الترتيب (الاسم ورقم الهاتف لا يصلحان للشرط). أضف سؤالًا قبله، ثم ارجع لهذا السؤال لتفعيل الشرط.';
       condBox.appendChild(condHint);
 
       const condFields = document.createElement('div');
