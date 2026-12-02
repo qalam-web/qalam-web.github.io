@@ -1840,6 +1840,8 @@ body.not-super .only-super { display: none !important; }
 
 .cond-box { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px dashed var(--gold-line); border-radius: var(--r-md); background: var(--gold-soft); }
 .cond-toggle { display: inline-flex; align-items: center; gap: 10px; min-height: 40px; font-weight: 600; font-size: 14px; }
+.cond-toggle.is-disabled { opacity: .5; cursor: not-allowed; }
+.cond-toggle.is-disabled input { cursor: not-allowed; }
 .cond-fields { display: flex; flex-direction: column; gap: 12px; }
 
 .q-item.is-dragging { opacity: .45; }
