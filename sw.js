@@ -1,9 +1,9 @@
-// qalam-web PWA service worker - build pwa-20261205-1
+// qalam-web PWA service worker - build pwa-20261205-2
 // Strategy: network-first for every same-origin GET (never a stale build while online),
 // cache-first only for the three install icons, which are immutable.
 // Cross-origin requests (Supabase, CDNs, GitHub release downloads, Google Drive) are
 // never intercepted; non-GET requests are never intercepted.
-const CACHE = "qalam-web-pwa-20261205-1";
+const CACHE = "qalam-web-pwa-20261205-2";
 const PRECACHE = ["/icon-192.png", "/icon-512.png", "/icon-maskable-512.png"];
 const TIMEOUT_MS = 3500;
 
