@@ -1,0 +1,32 @@
+{
+  "name": "استمارة التسجيل — عبدالله خميس",
+  "short_name": "استمارة التسجيل",
+  "description": "استمارة تسجيل إلكترونية — سؤال واحد في كل خطوة، بتصميم مستوحى من الورق العربي.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#065F46",
+  "background_color": "#FAF7F2",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
